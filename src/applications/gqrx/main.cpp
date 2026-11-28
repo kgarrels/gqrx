@@ -168,18 +168,21 @@ int main(int argc, char *argv[])
             // start node-red for synching with the TRX
 
             QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-            env.insert("PATH", "$/Users/kai/.pixi/bin/:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/Library/Apple/usr/bin"); 
+            env.insert("PATH", "/Users/kai/.pixi/bin/:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/Library/Apple/usr/bin"); 
            
-            QProcess *ahProcess = new QProcess();
-            ahProcess->setProcessEnvironment(env);
+            QProcess ahProcess;
+            ahProcess.setProcessEnvironment(env);
             QString program = "open -j \"/Applications/Audio Hijack.app\"";
             qInfo() << "launch " << program;
-            ahProcess->startCommand(program);
+            ahProcess.startCommand(program);
 
             return_code = QApplication::exec();
 
-            ahProcess->terminate();
-            ahProcess->startCommand("pkill \"Audio Hijack\"");
+            // "open" returns right away; make sure it is gone before reusing the object
+            ahProcess.terminate();
+            ahProcess.waitForFinished(1000);
+            ahProcess.startCommand("pkill \"Audio Hijack\"");
+            ahProcess.waitForFinished(2000);
 
         }
         else

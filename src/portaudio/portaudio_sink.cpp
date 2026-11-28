@@ -84,7 +84,8 @@ portaudio_sink::portaudio_sink(const string device_name, int audio_rate,
 
 portaudio_sink::~portaudio_sink()
 {
-    // nothing to do
+    if (d_stream)
+        stop();
 }
 
 /* open and start audio stream */
@@ -106,6 +107,7 @@ bool portaudio_sink::start()
         fprintf(stderr,
                 "portaudio_sink::start(): Failed to open audio stream: %s\n",
                 Pa_GetErrorText(err));
+        d_stream = nullptr;
         return false;
     }
 
@@ -115,6 +117,8 @@ bool portaudio_sink::start()
         fprintf(stderr,
                 "portaudio_sink::start(): Failed to start audio stream: %s\n",
                 Pa_GetErrorText(err));
+        Pa_CloseStream(d_stream);
+        d_stream = nullptr;
         return false;
     }
 
@@ -126,6 +130,9 @@ bool portaudio_sink::stop()
 {
     PaError     err;
     bool        retval = true;
+
+    if (!d_stream)
+        return true;
 
     err = Pa_StopStream(d_stream);
     if (err != paNoError)
@@ -144,6 +151,7 @@ bool portaudio_sink::stop()
                 "portaudio_sink::stop(): Error closing audio stream: %s\n",
                 Pa_GetErrorText(err));
     }
+    d_stream = nullptr;
 
     return retval;
 }

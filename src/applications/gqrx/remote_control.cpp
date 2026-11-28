@@ -257,7 +257,6 @@ void RemoteControl::setHosts(QStringList hosts)
 void RemoteControl::acceptConnection()
 {
     auto socket = rc_server.nextPendingConnection();
-	rc_sockets.insert(socket);
 
     // check if host is allowed
     auto address = socket->peerAddress();
@@ -266,6 +265,7 @@ void RemoteControl::acceptConnection()
     {
         if (address.isEqual(QHostAddress(allowed_host)))
         {
+            rc_sockets.insert(socket);      // only track accepted clients
 			connect(socket, SIGNAL(disconnected()), this, SLOT(socketDisconnect()));
             connect(socket, SIGNAL(readyRead()), this, SLOT(startRead()));
             return;

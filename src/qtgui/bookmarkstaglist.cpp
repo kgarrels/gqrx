@@ -181,6 +181,7 @@ QStringList BookmarksTagList::getSelectedTags()
 void BookmarksTagList::ShowContextMenu(const QPoint& pos)
 {
     QMenu* menu=new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);  // menu and its actions are freed when it closes
 
     // Rename currently does not work.
     // The problem is that after the tag name is changed in GUI
@@ -189,7 +190,7 @@ void BookmarksTagList::ShowContextMenu(const QPoint& pos)
     #if 0
     // MenuItem "Rename"
     {
-        QAction* actionRename = new QAction("Rename", this);
+        QAction* actionRename = new QAction("Rename", menu);
         menu->addAction(actionRename);
         connect(actionRename, SIGNAL(triggered()), this, SLOT(RenameSelectedTag()));
     }
@@ -197,28 +198,28 @@ void BookmarksTagList::ShowContextMenu(const QPoint& pos)
 
     // MenuItem "Create new Tag"
     {
-        QAction* actionNewTag = new QAction("Create new Tag", this);
+        QAction* actionNewTag = new QAction("Create new Tag", menu);
         menu->addAction(actionNewTag);
         connect(actionNewTag, SIGNAL(triggered()), this, SLOT(AddNewTag()));
     }
 
     // Menu "Delete Tag"
     {
-        QAction* actionDeleteTag = new QAction("Delete Tag", this);
+        QAction* actionDeleteTag = new QAction("Delete Tag", menu);
         menu->addAction(actionDeleteTag);
         connect(actionDeleteTag, SIGNAL(triggered()), this, SLOT(DeleteSelectedTag()));
     }
 
     // Menu "Select All"
     {
-        QAction* action = new QAction("Select All", this);
+        QAction* action = new QAction("Select All", menu);
         menu->addAction(action);
         connect(action, SIGNAL(triggered()), this, SLOT(SelectAll()));
     }
 
     // Menu "Deselect All"
     {
-        QAction* action = new QAction("Deselect All", this);
+        QAction* action = new QAction("Deselect All", menu);
         menu->addAction(action);
         connect(action, SIGNAL(triggered()), this, SLOT(DeselectAll()));
     }

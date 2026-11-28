@@ -63,7 +63,7 @@ public:
     void select_device(string device_name);
 
 private:
-    PaStream           *d_stream;
+    PaStream           *d_stream = nullptr;
     PaStreamParameters  d_out_params;
     string      d_stream_name;       // Descriptive name of the stream.
     string      d_app_name;          // Descriptive name of the application.
