@@ -100,7 +100,7 @@ public:
     /* Determines full bandwidth. */
     void setSampleRate(float rate)
     {
-        if (rate > 0.0)
+        if (rate > 0.0f)
         {
             m_SampleFreq = rate;
             updateOverlay();
@@ -115,11 +115,10 @@ public:
     void setFftCenterFreq(qint64 f) {
         qint64 limit = ((qint64)m_SampleFreq - m_Span) / 2 - 1;
         // limit can go negative when the span exceeds the sample rate (e.g.
-        // before the rate is known at startup); clamp it so qBound's
-        // min <= max assertion holds in debug builds.
-         if (limit > 0)
+        // before the rate is known at startup); qBound asserts min <= max.
+        if (limit > 0)
             m_FftCenter = qBound(-limit, f, limit);
-        else 
+        else
             m_FftCenter = 0;
     }
 
@@ -127,22 +126,11 @@ public:
         return m_FftCenter;
     }
 
-    qint64 getMinFrequency() const {
-        return m_CenterFreq + m_FftCenter - m_Span / 2;
-    }
-
-    qint64 getMaxFrequency() const {
-        return m_CenterFreq + m_FftCenter + m_Span / 2;
-    }
-
-
     int     getNearestPeak(QPoint pt);
     void    setWaterfallSpan(quint64 span_ms);
     quint64 getWfTimeRes() const;
     void    setFftRate(int rate_hz);
     void    clearWaterfallBuf();
-    void    clearAllBuf();
-    bool    saveWaterfall(const QString & filename) const;
 
     enum ePlotMode {
         PLOT_MODE_MAX = 0,
@@ -163,10 +151,10 @@ public:
         WATERFALL_MODE_SYNC = 2
     };
 
-    float   m_autoRange_noiseFloor;     // noisefloor for auto range
-    float   m_autoRange_minAvg;         // noisefloor for auto range
-    bool    m_autoRangeActive=true;     // auto range mode enabled
-    bool    m_autoRangeAllowed = false; // only RF plotter can do autorange
+    float   m_autoRange_noiseFloor = 0.0f;  // noise floor for auto range
+    float   m_autoRange_minAvg = 0.0f;      // moving average of the lowest bins
+    bool    m_autoRangeActive = false;      // auto range mode enabled
+    bool    m_autoRangeAllowed = false;     // only RF plotter can do autorange
 
 signals:
     void newDemodFreq(qint64 freq, qint64 delta); /* delta is the offset from the center */
@@ -237,8 +225,10 @@ private:
     };
 
     void        drawOverlay();
+    void        updateAutoRange(int size);
     void        makeFrequencyStrs();
     int         xFromFreq(qint64 freq);
+    void        shiftWaterfall();
     qint64      freqFromX(int x);
     void        zoomStepX(float factor, int x);
     static qint64      roundFreq(qint64 freq, int resolution);
@@ -279,7 +269,6 @@ private:
     float       m_histMaxIIR;
     std::vector<float> m_fftIIR;
     std::vector<float> m_fftData;
-    std::vector<float> m_fftCopy;           // for auto mode
     std::vector<float> m_X;                // scratch array of matching size for local calculation
     float      m_wfbuf[MAX_SCREENSIZE]{}; // used for accumulating waterfall data at high time spans
     float       m_fftMaxHoldBuf[MAX_SCREENSIZE]{};
@@ -291,16 +280,17 @@ private:
     qreal       m_XAxisYCenter{};
     qreal       m_YAxisWidth{};
 
-
     eCapturetype    m_CursorCaptured;
     QPixmap     m_2DPixmap;         // Composite of everything displayed in the 2D plotter area
     QPixmap     m_OverlayPixmap;    // Grid, axes ... things that need to be drawn infrequently
     QPixmap     m_PeakPixmap;
     QImage      m_WaterfallImage;
     int         m_WaterfallOffset;
+    double      m_WaterfallFreq;    // center freq the waterfall image is currently aligned to
+    bool        m_DragPaused{};     // m_Running was cleared while dragging the X axis
     QColor      m_ColorTbl[256];
     QSize       m_Size;
-    int         m_DPR{};
+    qreal       m_DPR{};
     QString     m_HDivText[HORZ_DIVS_MAX+1];
     bool        m_Running;
     bool        m_DrawOverlay;
@@ -319,10 +309,10 @@ private:
     bool        m_MarkersEnabled;     /*!< Show/hide markers on spectrum */
     bool        m_InvertScrolling;
     bool        m_DXCSpotsEnabled;    /*!< Show/hide DXC Spots on spectrum */
-    float       m_DemodHiCutFreq;
-    float       m_DemodLowCutFreq;
-    float       m_DemodFreqX{};       //screen coordinate x position
-    float       m_DemodHiCutFreqX{};  //screen coordinate x position
+    int         m_DemodHiCutFreq;
+    int         m_DemodLowCutFreq;
+    int         m_DemodFreqX{};       //screen coordinate x position
+    int         m_DemodHiCutFreqX{};  //screen coordinate x position
     int         m_DemodLowCutFreqX{}; //screen coordinate x position
     int         m_MarkerAX{};
     int         m_MarkerBX{};

@@ -37,7 +37,7 @@
 #include <QToolTip>
 
 #include <algorithm>
-#include <iostream>
+#include <numeric>
 #include <vector>
 
 #include "plotter.h"
@@ -115,6 +115,7 @@ CPlotter::CPlotter(QWidget *parent) : QFrame(parent)
 
     m_FftCenter = 0;
     m_CenterFreq = 144500000;
+    m_WaterfallFreq = (double)m_CenterFreq;
     m_DemodCenterFreq = 144500000;
     m_DemodHiCutFreq = 5000;
     m_DemodLowCutFreq = -5000;
@@ -140,7 +141,6 @@ CPlotter::CPlotter(QWidget *parent) : QFrame(parent)
     m_BookmarksEnabled = true;
     m_InvertScrolling = false;
     m_DXCSpotsEnabled = true;
-    m_autoRangeActive = false;
 
     m_Span = 96000;
     m_SampleFreq = 96000;
@@ -308,10 +308,9 @@ void CPlotter::mouseMoveEvent(QMouseEvent* event)
                                           .arg(hoverFrequency/1.e3, 0, 'f', 3)
                                           .arg(locale().toString((hoverFrequency - m_DemodCenterFreq)/1.e3, 'f', 3));
 
-                    QFontMetricsF metrics(m_Font);
-                    qreal bandTopY = ((qreal)h) - metrics.height() - 2 * VER_MARGIN - m_BandPlanHeight;
+                    // the bandplan is drawn at the top of the plot
                     QList<BandInfo> hoverBands = BandPlan::Get().getBandsEncompassing(hoverFrequency);
-                    if(m_BandPlanEnabled && py > bandTopY && !hoverBands.empty())
+                    if(m_BandPlanEnabled && py < m_BandPlanHeight && !hoverBands.empty())
                     {
                         for (auto & hoverBand : hoverBands)
                             toolTipText.append("\n" + hoverBand.name);
@@ -329,7 +328,7 @@ void CPlotter::mouseMoveEvent(QMouseEvent* event)
         {
             if (NOCAP != m_CursorCaptured)
                 setCursor(QCursor(Qt::ArrowCursor));
-            
+
             m_CursorCaptured = NOCAP;
             m_GrabPosition = 0;
         }
@@ -357,7 +356,8 @@ void CPlotter::mouseMoveEvent(QMouseEvent* event)
     {
         if (event->buttons() & Qt::LeftButton)
         {
-            if (m_autoRangeActive) return;              // no dragging of  y-axis if autorange is active
+            if (m_autoRangeActive)
+                return;     // no dragging of y-axis if autorange is active
             setCursor(QCursor(Qt::ClosedHandCursor));
             // move Y scale up/down
             float delta_px = m_Yzero - py;
@@ -373,6 +373,7 @@ void CPlotter::mouseMoveEvent(QMouseEvent* event)
             else
             {
                 emit pandapterRangeChanged(m_PandMindB, m_PandMaxdB);
+
                 m_MaxHoldValid = false;
                 m_MinHoldValid = false;
                 m_histIIRValid = false;
@@ -391,26 +392,33 @@ void CPlotter::mouseMoveEvent(QMouseEvent* event)
             // pan viewable range or move center frequency
             int delta_px = m_Xzero - px;
             qint64 delta_hz = qRound64((qreal)delta_px * (qreal)m_Span / (qreal)w);
-            if (event->buttons() & Qt::LeftButton)
+            if (delta_hz != 0) // update m_Xzero only on real change
             {
-                m_Running = false;
-                m_CenterFreq += delta_hz;
-                //m_DemodCenterFreq += delta_hz;    // do not move the demod freq, just move the center
-                //qCDebug(plotter) << "mouse drag: " << px << "delta hz: " << delta_hz << "center: " << m_CenterFreq << "demod: " << m_DemodCenterFreq;
-                setCenterFreq(m_CenterFreq);
-                emit newDemodFreq(m_DemodCenterFreq, m_DemodCenterFreq - m_CenterFreq);
-            }
-            else
-            {
-                setFftCenterFreq(m_FftCenter + delta_hz);
-            }
+                if (event->buttons() & Qt::LeftButton)
+                {
+                    // move the center frequency, keep the demod frequency
+                    if (m_Running)
+                    {
+                        m_Running = false;
+                        m_DragPaused = true;
+                    }
+                    m_CenterFreq += delta_hz;
+                    shiftWaterfall();
+                    emit newDemodFreq(m_DemodCenterFreq, m_DemodCenterFreq - m_CenterFreq);
+                }
+                else
+                {
+                    setFftCenterFreq(m_FftCenter + delta_hz);
+                }
 
-            m_MaxHoldValid = false;
-            m_MinHoldValid = false;
-            m_histIIRValid = false;
+                m_MaxHoldValid = false;
+                m_MinHoldValid = false;
+                m_histIIRValid = false;
 
-            updateOverlay();            
-            m_Xzero = px;
+                m_Xzero = px;
+
+                updateOverlay();
+            }
         }
     }
     else if (LEFT == m_CursorCaptured)
@@ -759,6 +767,7 @@ void CPlotter::mousePressEvent(QMouseEvent * event)
                 // set center freq
                 m_CenterFreq = roundFreq(freqFromX(px), m_ClickResolution);
                 m_DemodCenterFreq = m_CenterFreq;
+                shiftWaterfall();
                 emit newDemodFreq(m_DemodCenterFreq, m_DemodCenterFreq - m_CenterFreq);
                 updateOverlay();
             }
@@ -773,18 +782,15 @@ void CPlotter::mousePressEvent(QMouseEvent * event)
     {
         if (m_CursorCaptured == YAXIS)
         {
-            // double click toggles autorange of allowed
-            if (event->type() == QEvent::MouseButtonDblClick) {
-                if (m_autoRangeAllowed) m_autoRangeActive = !m_autoRangeActive;
-            }
-            
-            //right click in auto range: set max to 40dB over min
-            if (event->buttons() == Qt::RightButton) {
-                if (m_autoRangeActive) 
-                {
-                    m_PandMaxdB = m_PandMindB +40;
-                    m_WfMaxdB = m_WfMindB +40;
-                }
+            // double click toggles autorange if allowed
+            if (event->type() == QEvent::MouseButtonDblClick && m_autoRangeAllowed)
+                m_autoRangeActive = !m_autoRangeActive;
+
+            // right click in auto range: set max to 40 dB over min
+            if (event->buttons() == Qt::RightButton && m_autoRangeActive)
+            {
+                m_PandMaxdB = m_PandMindB + 40;
+                m_WfMaxdB = m_WfMindB + 40;
             }
             // get ready for moving Y axis
             m_Yzero = py;
@@ -818,7 +824,12 @@ void CPlotter::mouseReleaseEvent(QMouseEvent * event)
     QPoint pt = event->pos();
     int py = qRound((qreal)pt.y() * m_DPR);
 
-    m_Running = true;
+    if (m_DragPaused)
+    {
+        m_Running = true;
+        m_DragPaused = false;
+    }
+
     if (py >= m_OverlayPixmap.height())
     {
         // not in Overlay region
@@ -1012,9 +1023,10 @@ void CPlotter::wheelEvent(QWheelEvent * event)
             return;
         numSteps = m_CumWheelDelta / (8.0 * 15.0);
 
-        // inc/dec demod frequency
-        m_DemodCenterFreq += (numSteps * m_ClickResolution/10);
-        m_DemodCenterFreq = roundFreq(m_DemodCenterFreq, m_ClickResolution/10 );
+        // inc/dec demod frequency in 1/10 of the click resolution
+        const auto wheelResolution = std::max<decltype(m_ClickResolution)>(1, m_ClickResolution / 10);
+        m_DemodCenterFreq += (numSteps * wheelResolution);
+        m_DemodCenterFreq = roundFreq(m_DemodCenterFreq, wheelResolution);
         emit newDemodFreq(m_DemodCenterFreq, m_DemodCenterFreq-m_CenterFreq);
     }
 
@@ -1120,8 +1132,8 @@ void CPlotter::paintEvent(QPaintEvent *)
         const int plotHeightS = m_2DPixmap.height();
         const QRectF plotRectS(0.0, 0.0, plotWidthS, plotHeightS);
 
-        const int plotWidthT = plotWidthS / m_DPR;
-        plotHeightT = plotHeightS / m_DPR;
+        const int plotWidthT = qRound((qreal)plotWidthS / m_DPR);
+        plotHeightT = qRound((qreal)plotHeightS / m_DPR);
         const QRectF plotRectT(0.0, 0.0, plotWidthT, plotHeightT);
 
         painter.drawPixmap(plotRectT, m_2DPixmap, plotRectS);
@@ -1129,26 +1141,19 @@ void CPlotter::paintEvent(QPaintEvent *)
 
     if (!m_WaterfallImage.isNull())
     {
-      
-#undef SLIDING
-#ifdef SLIDING
         const int wfWidth = m_WaterfallImage.width();
         const int wfWidthT = qRound((qreal)wfWidth / m_DPR);
         const int wfHeight = m_WaterfallImage.height();
         const int firstHeightS = wfHeight - m_WaterfallOffset;
         const qreal firstHeightT = firstHeightS / m_DPR;
         const qreal secondHeightT = m_WaterfallOffset / m_DPR;
-      
         // draw the waterfall in two parts based on the location of the offset:
         // the first draw is the section below the offset to be drawm at top
         painter.drawImage(QRectF(0.0, plotHeightT, wfWidthT, firstHeightT), m_WaterfallImage,
             QRectF(0.0, m_WaterfallOffset, wfWidth, firstHeightS));
         // the second draw is the section above the offset to be drawn below
-        painter.drawImage(QRectF(0.0, plotHeightT + firstHeightT+1, wfWidthT, secondHeightT), m_WaterfallImage,
+        painter.drawImage(QRectF(0.0, plotHeightT + firstHeightT, wfWidthT, secondHeightT), m_WaterfallImage,
             QRectF(0.0, 0.0, wfWidth, m_WaterfallOffset));
-#else
-        painter.drawImage(QPointF(0.0, plotHeightT), m_WaterfallImage);
-#endif
     }
 }
 
@@ -1448,7 +1453,7 @@ void CPlotter::draw(bool newData)
         }
 
         // is it time to update waterfall? msec_per_wfline is 0 in auto mode.
-        if (tnow_ms - tlast_wf_drawn_ms > msec_per_wfline)
+        if (tnow_ms - wf_epoch > wf_count * msec_per_wfline)
         {
             ++wf_count;
 
@@ -1458,7 +1463,6 @@ void CPlotter::draw(bool newData)
                 wf_valid_since_ms = tnow_ms;
             tlast_wf_drawn_ms = tnow_ms;
 
-#ifdef SLIDING
             // move the offset "up"
             // this changes how the resulting waterfall is drawn
             // it is more efficient than moving all of the image scan lines
@@ -1489,33 +1493,7 @@ void CPlotter::draw(bool newData)
             {
                 m_WaterfallOffset = m_WaterfallImage.height();
             }
-#else
-            // move current data down one line(must do before attaching a QPainter object)
-           memmove(m_WaterfallImage.scanLine(1), m_WaterfallImage.scanLine(0),
-               m_WaterfallImage.bytesPerLine() * (m_WaterfallImage.height() - 1));
 
-           // draw new line of fft data at top of waterfall bitmap
-           // draw black areas where data will not be draw
-           memset(m_WaterfallImage.scanLine(0), 0, m_WaterfallImage.bytesPerLine());
-
-           const bool useWfBuf = msec_per_wfline > 0;
-           float _lineFactor;
-           if (useWfBuf && m_WaterfallMode != WATERFALL_MODE_MAX)
-               _lineFactor = 1.0f / (float)wf_avg_count;
-           else
-               _lineFactor = 1.0f;
-           const float lineFactor = _lineFactor;
-           wf_avg_count = 0;
-           // Use buffer (max or average) if in manual mode, else current data
-           for (i = 0; i < npts; ++i)
-           {
-               const int ix = i + xmin;
-               const float v = useWfBuf ? m_wfbuf[ix] * lineFactor : dataSource[ix];
-               qint32 cidx = qRound((m_WfMaxdB - 10.0f * log10f(v)) * wfdBGainFactor);
-               cidx = std::max(std::min(cidx, 255), 0);
-               m_WaterfallImage.setPixel(ix, 0, m_ColorTbl[255 - cidx].rgb());
-           }
-#endif
             wf_avg_count = 0;
             if (msec_per_wfline > 0)
                 clearWaterfallBuf();
@@ -1590,10 +1568,13 @@ void CPlotter::draw(bool newData)
 
         // The m_Marker{AB}X values are one cycle old, which makes for a laggy
         // effect, so get fresh values here.
-                bool fillMarkers = false;
+        // Only convert marker frequencies to x when both are set: MARKER_OFF
+        // overflows qRound() in xFromFreq() and asserts in debug builds (#1466).
+        bool fillMarkers = false;
         int minMarker = 0;
         int maxMarker = 0;
-        if (m_MarkerFreqA != MARKER_OFF && m_MarkerFreqB != MARKER_OFF) {
+        if (m_MarkerFreqA != MARKER_OFF && m_MarkerFreqB != MARKER_OFF)
+        {
             fillMarkers = m_MarkersEnabled;
             const int ax = xFromFreq(m_MarkerFreqA);
             const int bx = xFromFreq(m_MarkerFreqB);
@@ -1618,7 +1599,6 @@ void CPlotter::draw(bool newData)
             if (m_PlotMode == PLOT_MODE_HISTOGRAM)
             {
                 const float *histData = m_histIIR[(ix)];
-                qreal topBin = plotHeight;
                 for (j = 0; j < histBinsDisplayed; ++j)
                 {
                     qint32 cidx = qRound(histData[j] / m_histMaxIIR * 255.0f * .7f);
@@ -1629,14 +1609,9 @@ void CPlotter::draw(bool newData)
                         QColor c = m_ColorTbl[cidx];
                         // Paint rectangle
                         const qreal binY = (qreal)binSizeY * j;
-                        topBin = std::min(topBin, binY);
                         const qreal binH = (qreal)binSizeY * (j + 1) - binY;
                         painter2.fillRect(QRectF(ixPlot, binY, 1.0, binH), c);
                     }
-                }
-                // Highlight the top bin, if it isn't too crowded
-                if (topBin != plotHeight && showHistHighlights) {
-                    //painter2.fillRect(QRectF(ixPlot, topBin, 1.0, (qreal)binSizeY), maxLineColor);        //I don't like the white top clutter
                 }
             }
 
@@ -1902,10 +1877,6 @@ void CPlotter::setNewFftData(const float *fftData, int size)
     {
         // Reallocate and invalidate IIRs
         m_fftData.resize(size);
-
-        const int offset = (long) size / 8;      // for auto mode: offset to skip the 1st and last eigth of the spectrum
-        m_fftCopy.resize(size -2*offset);
-
         m_fftIIR.resize(size);
         m_X.resize(size);
 
@@ -1977,63 +1948,56 @@ void CPlotter::setNewFftData(const float *fftData, int size)
 
     m_IIRValid = true;
 
-    
-    if(m_autoRangeActive)
-    {
-        /*
-            Noise Floor detection a la Simon Brown
-            A few weeks previously a reasonable logic was implemented for measuring the noise floor.
-            Purists will not be happy - they rarely are, but it works for me.
-            Take the output from the SDR radio, ignore 15% of the bandwidth at the high and low end of the output to avoid the ant-alias filtering,
-            and we're left with a healthy 70% of the signal.
-            Now sort the FFT bins by value, take the mean of the lowest 10% and that's the noise floor.
-        */
-        
-        
-        // automatic determination of the noise level
-        // ignore the first and last offset bins
-
-        // cut away the first/last part of the waterfall
-        const int offset = (long) size / 8;      // skip the 1st and last eigth of the spectrum
-
-        std::vector<float>fftCopy(m_fftIIR.size() -2*offset);                                
-        std::copy(m_fftIIR.begin()+offset, m_fftIIR.end()-offset , fftCopy.begin());         // copy from +offset to size-offet
-        std::sort(std::begin(fftCopy), std::end(fftCopy));                                   // sort
-        
-        // average the lowest bins
-        const int bins = (fftCopy.size()/16);
-        float lowestValue = std::accumulate(std::begin(fftCopy), std::begin(fftCopy)+bins, 0.0f) / bins;
-
-        // protect against NaN
-        if (lowestValue != lowestValue) {
-            qCDebug(plotter) << "lowestValue NaN";
-            return;
-        }
-
-        // do a moving averge
-        const float alpha = 0.3f;
-        m_autoRange_minAvg = alpha*lowestValue + (1.0f-alpha)* m_autoRange_minAvg;
-        
-        float mindB = 10*log10f(m_autoRange_minAvg);
-
-        // set the panadapter limits if it changed <0.1dB
-        if (abs(mindB - m_PandMindB) > 0.1f) {
-            m_autoRange_noiseFloor = mindB;     // publish noise floor
-
-            // set new limits
-            auto deltaP = m_PandMaxdB - m_PandMindB;
-            auto deltaW = m_WfMaxdB - m_WfMindB;
-            m_PandMindB = mindB;
-            m_PandMaxdB = m_PandMindB + deltaP;
-            m_WfMindB = mindB;
-            m_WfMaxdB = m_WfMindB +deltaW;
-            qCDebug(plotter) << "fft min" << m_PandMindB << " deltal " << deltaP << " max " << m_PandMaxdB;
-            m_DrawOverlay = true;
-        }
- 
-    } // m_autorange_active
+    if (m_autoRangeActive)
+        updateAutoRange(size);
 
     draw(true);
+}
+
+/*
+ * Noise floor detection a la Simon Brown: ignore the outer parts of the
+ * spectrum (anti-alias filter roll-off), sort the remaining bins and take
+ * the mean of the lowest ones as the noise floor. The pandapter and waterfall
+ * ranges are then moved so their minimum follows the noise floor while the
+ * dynamic range is kept.
+ */
+void CPlotter::updateAutoRange(int size)
+{
+    const int offset = size / 8;    // skip the 1st and last eighth of the spectrum
+    if (size - 2 * offset < 16)
+        return;
+
+    std::vector<float> fftCopy(m_fftIIR.begin() + offset, m_fftIIR.end() - offset);
+    std::sort(fftCopy.begin(), fftCopy.end());
+
+    // average the lowest bins
+    const int bins = (int)fftCopy.size() / 16;
+    const float lowestValue = std::accumulate(fftCopy.begin(), fftCopy.begin() + bins, 0.0f) / bins;
+    if (std::isnan(lowestValue))
+    {
+        qCDebug(plotter) << "autorange: lowestValue NaN";
+        return;
+    }
+
+    // moving average
+    const float alpha = 0.3f;
+    m_autoRange_minAvg = alpha * lowestValue + (1.0f - alpha) * m_autoRange_minAvg;
+
+    const float mindB = 10.0f * log10f(m_autoRange_minAvg);
+
+    // set new limits if the floor changed by more than 0.1 dB
+    if (fabsf(mindB - m_PandMindB) > 0.1f)
+    {
+        m_autoRange_noiseFloor = mindB;     // publish noise floor
+
+        const float deltaP = m_PandMaxdB - m_PandMindB;
+        const float deltaW = m_WfMaxdB - m_WfMindB;
+        m_PandMindB = mindB;
+        m_PandMaxdB = mindB + deltaP;
+        m_WfMindB = mindB;
+        m_WfMaxdB = mindB + deltaW;
+        m_DrawOverlay = true;
+    }
 }
 
 void CPlotter::setFftAvg(float avg)
@@ -2054,7 +2018,6 @@ void CPlotter::setPandapterRange(float min, float max)
 
     m_PandMindB = min;
     m_PandMaxdB = max;
-
     m_MaxHoldValid = false;
     m_MinHoldValid = false;
     m_histIIRValid = false;
@@ -2065,11 +2028,9 @@ void CPlotter::setWaterfallRange(float min, float max)
 {
     if (out_of_range(min, max))
         return;
+
     m_WfMindB = min;
     m_WfMaxdB = max;
-  
-    qCDebug(plotter) << "new WaterfallRange: " << min << " to " << max;
-
     // no overlay change is necessary
 }
 
@@ -2156,7 +2117,8 @@ void CPlotter::drawOverlay()
 
             tagEnd[level] = x + nameWidth + slant - 1;
 
-            const auto levelNHeight = level * levelHeight + m_BandPlanHeight;       // we have the bandplan on top
+            // the bandplan is on top, so start the bookmarks below it
+            const auto levelNHeight = level * levelHeight + (m_BandPlanEnabled ? m_BandPlanHeight : 0.0);
             const auto levelNHeightBottom = levelNHeight + fontHeight;
             const auto levelNHeightBottomSlant = levelNHeightBottom + slant;
 
@@ -2200,11 +2162,14 @@ void CPlotter::drawOverlay()
             QRectF rect(band_left, 0, band_width, m_BandPlanHeight);
             painter.fillRect(rect, band.color);
 
-             // draw a line between band borders if they touch
-            painter.setPen(QPen(Qt::green, m_DPR));
-            if (band_left == old_right) painter.drawLine(band_left, 0, band_left, m_BandPlanHeight);         
+            // draw a line between band borders if they touch
+            if (band_left == old_right)
+            {
+                painter.setPen(QPen(Qt::green, m_DPR));
+                painter.drawLine(band_left, 0, band_left, m_BandPlanHeight);
+            }
             old_right = band_right;
-            
+
             QString band_label = metrics.elidedText(band.name + " (" + band.modulation + ")", Qt::ElideRight, band_width - 10);
             QRectF textRect(band_left, 0, band_width, m_BandPlanHeight);
             painter.setPen(QPen(QColor::fromRgba(PLOTTER_TEXT_COLOR), m_DPR));
@@ -2314,10 +2279,7 @@ void CPlotter::drawOverlay()
     pixperdiv = h * (qreal) dbstepsize / (qreal) (m_PandMaxdB - m_PandMindB);
     adjoffset = h * (mindbadj - (qreal) m_PandMindB) / (qreal) (m_PandMaxdB - m_PandMindB);
 
-    // qCDebug(plotter) << "minDb =" << m_PandMindB << "maxDb =" << m_PandMaxdB
-    //                  << "mindbadj =" << mindbadj << "dbstepsize =" << dbstepsize
-    //                  << "pixperdiv =" << pixperdiv << "adjoffset =" << adjoffset;
-    
+
     // Hairline for grid lines
     painter.setPen(QPen(QColor::fromRgba(PLOTTER_GRID_COLOR), 0.0, Qt::DotLine));
     for (int i = 0; i <= m_VerDivs; i++)
@@ -2342,10 +2304,12 @@ void CPlotter::drawOverlay()
                               m_YAxisWidth - 2 * HOR_MARGIN, th);
             painter.drawText(shadowRect, Qt::AlignRight|Qt::AlignVCenter, QString::number(dB));
             // Foreground
-            painter.setPen(QPen(QColor(PLOTTER_TEXT_COLOR)));
+            if (m_autoRangeActive)
+                painter.setPen(QPen(QColor(Qt::darkGreen)));
+            else
+                painter.setPen(QPen(QColor::fromRgba(PLOTTER_TEXT_COLOR)));
             QRectF textRect(HOR_MARGIN, y - th / 2,
                             m_YAxisWidth - 2 * HOR_MARGIN, th);
-            if (m_autoRangeActive) painter.setPen(Qt::darkGreen);
             painter.drawText(textRect, Qt::AlignRight|Qt::AlignVCenter, QString::number(dB));
         }
     }
@@ -2381,7 +2345,7 @@ void CPlotter::makeFrequencyStrs()
 {
     qint64  StartFreq = m_StartFreqAdj;
     double  freq;
-    qint64     i,j;
+    int     i,j;
 
     if ((1 == m_FreqUnits) || (m_FreqDigits == 0))
     {
@@ -2404,14 +2368,14 @@ void CPlotter::makeFrequencyStrs()
     }
     // now find the division text with the longest non-zero digit
     // to the right of the decimal point.
-    qint64 max = 0;
+    int max = 0;
     for (i = 0; i <= m_HorDivs; i++)
     {
-        qint64 dp = m_HDivText[i].indexOf('.');
-        qint64 l = m_HDivText[i].length()-1;
+        int dp = m_HDivText[i].indexOf('.');
+        int l = m_HDivText[i].length()-1;
         for (j = l; j > dp; j--)
         {
-            if (m_HDivText[i][(uint)j] != '0')
+            if (m_HDivText[i][j] != '0')
                 break;
         }
         if ((j - dp) > max)
@@ -2515,38 +2479,54 @@ void CPlotter::setCenterFreq(quint64 f)
     m_CenterFreq = f;
     m_DemodCenterFreq = m_CenterFreq - offset;
 
+    shiftWaterfall();
+
+    emit newDemodFreq(m_DemodCenterFreq, m_DemodCenterFreq - m_CenterFreq);
+    updateOverlay();
+}
+
+// Scroll the waterfall image horizontally so that its history lines up with
+// the current m_CenterFreq. Only whole pixels can be shifted; the sub-pixel
+// remainder is kept in m_WaterfallFreq so that many small frequency steps add
+// up instead of being rounded away (which would make the waterfall slant).
+void CPlotter::shiftWaterfall()
+{
+    const double deltaf = (double)m_CenterFreq - m_WaterfallFreq;
+    if (deltaf == 0.0)
+        return;
+
+    // The spectrum has moved: held data no longer matches the new axis.
     m_MaxHoldValid = false;
     m_MinHoldValid = false;
     m_histIIRValid = false;
 
-    // move waterfall horizontally
-
-    int    w = m_WaterfallImage.width();
-    int    h = m_WaterfallImage.height();
-    static quint64 old_f=0;
-
-    //qreal  ratio = (qreal)w / (qreal)m_Span;
-    
-    qint64 deltaf = f - old_f;
-    qint64 deltax = xFromFreq(f)-xFromFreq(old_f);
-
-    // Shift left or right 
-    qCDebug(plotter) << "new center freq:" << f << "was " << old_f << " delta f " << deltaf << " delta x " << deltax << "width " << w;
-    emit newDemodFreq(m_DemodCenterFreq, m_DemodCenterFreq - m_CenterFreq);
-
-    // scroll waterfall image horizontally
-    if (abs(deltax) < w)
+    const int w = m_WaterfallImage.width();
+    const int h = m_WaterfallImage.height();
+    if (m_WaterfallImage.isNull() || w <= 0 || m_Span <= 0)
     {
-        m_WaterfallImage = m_WaterfallImage.copy(deltax, 0, w, h);
-
-        m_MaxHoldValid = false;
-        m_MinHoldValid = false;
-        m_histIIRValid = false;
+        m_WaterfallFreq = (double)m_CenterFreq;
+        return;
     }
 
-    old_f = f;
-    updateOverlay();
+    const double hz_per_px = (double)m_Span / (double)w;
+    const double deltax_d = deltaf / hz_per_px;
 
+    if (std::abs(deltax_d) >= (double)w)
+    {
+        // Moved further than the visible span: no history is usable.
+        m_WaterfallImage.fill(Qt::black);
+        m_WaterfallFreq = (double)m_CenterFreq;
+        return;
+    }
+
+    // The ring buffer offset only affects the vertical order of the lines,
+    // so a horizontal copy of the whole image keeps it valid.
+    const int deltax = (int)std::trunc(deltax_d);
+    if (deltax != 0)
+    {
+        m_WaterfallImage = m_WaterfallImage.copy(deltax, 0, w, h);
+        m_WaterfallFreq += deltax * hz_per_px;
+    }
 }
 
 // Invalidate overlay. If not running, force a redraw.
@@ -2645,10 +2625,9 @@ void CPlotter::enableMarkers(bool enabled)
 /** Set auto range on or off. */
 void CPlotter::setAutoRange(bool enabled)
 {
-    m_autoRangeActive = enabled;      
-    qCDebug(plotter) << "plotter auto range: " << m_autoRangeActive;
+    m_autoRangeActive = enabled;
+    qCDebug(plotter) << "plotter auto range:" << m_autoRangeActive;
 }
-
 
 void CPlotter::setMarkers(qint64 a, qint64 b)
 {
@@ -2671,11 +2650,7 @@ void CPlotter::clearWaterfall()
 
 void CPlotter::calcDivSize (qint64 low, qint64 high, int divswanted, qint64 &adjlow, qint64 &step, int& divs)
 {
-/*
-    qCDebug(plotter) << "low:" << low;
-    qCDebug(plotter) << "high:" << high;
-    qCDebug(plotter) << "divswanted:" << divswanted;
-*/
+
     if (divswanted == 0)
         return;
 
@@ -2702,11 +2677,6 @@ void CPlotter::calcDivSize (qint64 low, qint64 high, int divswanted, qint64 &adj
     if (adjlow < low)
         adjlow += step;
 
-/*
-    qCDebug(plotter) << "adjlow:" << adjlow;
-    qCDebug(plotter) << "step:" << step;
-    qCDebug(plotter) << "divs:" << divs;
-*/
 }
 
 void CPlotter::showToolTip(QMouseEvent* event, QString toolTipText)
