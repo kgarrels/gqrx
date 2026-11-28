@@ -121,11 +121,11 @@ DockRxOpt::DockRxOpt(qint64 filterOffsetRange, QWidget *parent) :
     /* mode setting shortcuts */
     QShortcut *mode_off_shortcut = new QShortcut(QKeySequence(Qt::Key_Exclam), this);
     QShortcut *mode_raw_shortcut = new QShortcut(QKeySequence(Qt::Key_I), this);
-    QShortcut *mode_am_shortcut = new QShortcut(QKeySequence(Qt::Key_A), this);
+    QShortcut *mode_am_shortcut = new QShortcut(QKeySequence(Qt::SHIFT | Qt::Key_M), this);
     QShortcut *mode_nfm_shortcut = new QShortcut(QKeySequence(Qt::Key_N), this);
     QShortcut *mode_wfm_mono_shortcut = new QShortcut(QKeySequence(Qt::Key_W), this);
     QShortcut *mode_wfm_stereo_shortcut = new QShortcut(QKeySequence(Qt::SHIFT | Qt::Key_W), this);
-    QShortcut *mode_lsb_shortcut = new QShortcut(QKeySequence(Qt::Key_S), this);
+    QShortcut *mode_lsb_shortcut = new QShortcut(QKeySequence(Qt::Key_L), this);
     QShortcut *mode_usb_shortcut = new QShortcut(QKeySequence(Qt::SHIFT | Qt::Key_S), this);
     QShortcut *mode_cwl_shortcut = new QShortcut(QKeySequence(Qt::Key_C), this);
     QShortcut *mode_cwu_shortcut = new QShortcut(QKeySequence(Qt::SHIFT | Qt::Key_C), this);

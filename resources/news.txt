@@ -1,6 +1,8 @@
 
     2.17.8: In progress...
 
+       NEW: "S", "A", "D" shortcuts retune to put RX at center / move view right / left.
+   CHANGED: AM mode shortcut is now Shift+M, LSB is now L.
      FIXED: Use default FFT plot & waterfall ranges when settings are invalid.
 
 

@@ -172,6 +172,13 @@ MainWindow::MainWindow(const QString& cfgfile, bool edit_conf, QWidget *parent) 
     // zero cursor (rx filter offset)
     auto *rx_offset_zero_shortcut = new QShortcut(QKeySequence(Qt::Key_Z), this);
     QObject::connect(rx_offset_zero_shortcut, &QShortcut::activated, this, &MainWindow::rxOffsetZeroShortcut);
+    // retune hardware, keeping RX frequency: S = RX at center, A/D = view 70% right/left
+    auto *rx_center_shortcut = new QShortcut(QKeySequence(Qt::Key_S), this);
+    QObject::connect(rx_center_shortcut, &QShortcut::activated, this, [this]() { placeRxShortcut(0.0); });
+    auto *view_right_shortcut = new QShortcut(QKeySequence(Qt::Key_A), this);
+    QObject::connect(view_right_shortcut, &QShortcut::activated, this, [this]() { placeRxShortcut(-0.8); });
+    auto *view_left_shortcut = new QShortcut(QKeySequence(Qt::Key_D), this);
+    QObject::connect(view_left_shortcut, &QShortcut::activated, this, [this]() { placeRxShortcut(0.8); });
     // toggle markers on/off
     auto *toggle_markers_shortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_K), this);
     QObject::connect(toggle_markers_shortcut, &QShortcut::activated, this, &MainWindow::toggleMarkers);
@@ -2620,6 +2627,22 @@ void MainWindow::on_actionLock_Window_triggered(bool checked)
 void MainWindow::rxOffsetZeroShortcut()
 {
     uiDockRxOpt->setFilterOffset(0);
+}
+
+/**
+ * Retune the hardware so that the current RX frequency ends up at
+ * frac * (sample_rate / 2) from the center, without changing the RX frequency.
+ * frac = 0 puts RX at the center, positive values move the view to lower
+ * frequencies (RX to the right), negative values to higher frequencies.
+ */
+void MainWindow::placeRxShortcut(double frac)
+{
+    auto rx_freq = ui->freqCtrl->getFrequency();
+    auto offset = qRound64(frac * ui->plotter->getSampleRate() / 2.0);
+
+    // updates the filter offset (moves RX), then retune so RX is back on rx_freq
+    uiDockRxOpt->setFilterOffset(offset);
+    setNewFrequency(rx_freq);
 }
 
 void MainWindow::enableMarkers(bool enabled)

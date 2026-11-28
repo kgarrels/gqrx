@@ -145,6 +145,7 @@ private:
     /* key shortcuts */
     void frequencyFocusShortcut();
     void rxOffsetZeroShortcut();
+    void placeRxShortcut(double frac);
     void toggleFreezeShortcut();
     void toggleMarkers();
 
