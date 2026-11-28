@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gqrx Qt Signals</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+:root {
+  --bg: #f5f7f8; --panel: #ffffff; --fg: #1b2328; --muted: #5d6b74; --line: #8a99a3;
+  --dock: #6a5fc9; --dock-soft: #eeedfe; --core: #1f6f8b; --core-soft: #e3f0f5;
+  --net: #b8531f; --net-soft: #faece7; --infra: #6f6e68; --infra-soft: #efeee9; --warn: #b33b3b;
+  --sans: "IBM Plex Sans", system-ui, sans-serif; --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12171b; --panel: #1a2126; --fg: #dfe6ea; --muted: #94a3ad; --line: #6c7d88;
+  --dock: #a9a2f0; --dock-soft: #2a2752; --core: #5fb3d1; --core-soft: #173340;
+  --net: #ef9a74; --net-soft: #3d2216; --infra: #b4b2a9; --infra-soft: #2b2b29; --warn: #ec7b7b; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12171b; --panel: #1a2126; --fg: #dfe6ea; --muted: #94a3ad; --line: #6c7d88;
+  --dock: #a9a2f0; --dock-soft: #2a2752; --core: #5fb3d1; --core-soft: #173340;
+  --net: #ef9a74; --net-soft: #3d2216; --infra: #b4b2a9; --infra-soft: #2b2b29; --warn: #ec7b7b; color-scheme: dark }
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font: 15px/1.6 var(--sans); margin: 0;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 40px 64px; }
+main { max-width: 1040px; margin: 0 auto; display: grid; gap: 48px; }
+header { display: grid; gap: 8px; max-width: 72ch; }
+h1 { font-size: 2rem; line-height: 1.2; margin: 0; font-weight: 600; text-wrap: balance; }
+h2 { font-size: 1.25rem; margin: 0; font-weight: 600; }
+h3 { font-size: 1rem; margin: 8px 0 0; font-weight: 600; }
+p, ul { margin: 0; max-width: 72ch; }
+ul { padding-left: 20px; }
+.eyebrow { font: 500 12px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+code { font: 0.88em var(--mono); }
+pre { font: 12.5px/1.55 var(--mono); background: var(--panel); border: 1px solid color-mix(in srgb, var(--line) 35%, transparent);
+  border-radius: 8px; padding: 12px 14px; margin: 0; overflow-x: auto; }
+section { display: grid; gap: 14px; min-width: 0; }
+.fig { background: var(--panel); border: 1px solid color-mix(in srgb, var(--line) 35%, transparent); border-radius: 10px; overflow-x: auto; padding: 12px; }
+.fig svg { display: block; width: 100%; min-width: 640px; height: auto; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 13px; color: var(--muted); }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+table { border-collapse: collapse; font-size: 14px; width: 100%; max-width: 900px; }
+th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid color-mix(in srgb, var(--line) 30%, transparent); vertical-align: top; }
+th { font-weight: 600; color: var(--muted); font-size: 13px; }
+.tablewrap { overflow-x: auto; }
+.callout { border-left: 3px solid var(--warn); padding: 4px 0 4px 14px; max-width: 72ch; }
+#det { font-size: 14px; display: grid; gap: 10px; }
+#det .grp b { font-weight: 600; }
+#det code { color: var(--muted); display: block; }
+svg text { font-family: var(--sans); fill: var(--fg); font-size: 13px; }
+svg .n { font-weight: 500; }
+svg .c { font-family: var(--mono); font-size: 11.5px; fill: var(--muted); }
+svg .nd { cursor: pointer; }
+svg .nd rect { stroke-width: 1.2; }
+svg .nd:hover rect { stroke-width: 2.2; }
+svg .k-p rect { fill: var(--dock-soft); stroke: var(--dock); }
+svg .k-t rect { fill: var(--core-soft); stroke: var(--core); }
+svg .k-c rect { fill: var(--net-soft); stroke: var(--net); }
+svg .k-g rect { fill: var(--infra-soft); stroke: var(--infra); }
+svg .sel rect { stroke-width: 2.6; }
+svg path.e { fill: none; transition: opacity .15s; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <div class="eyebrow">gqrx · src/applications/gqrx · src/qtgui</div>
+  <h1>Qt signals and slots in gqrx</h1>
+  <p>This page maps every Qt <code>connect()</code> between gqrx's top-level components. That covers the <code>SIGNAL()/SLOT()</code> macro style, the <code>&amp;Class::method</code> style, the <code>&lt;connections&gt;</code> blocks in <code>.ui</code> files, and slots Qt connects automatically by name (<code>on_&lt;object&gt;_&lt;signal&gt;</code>). The total is about 230 connections.</p>
+  <p>GNU Radio <code>tb-&gt;connect()</code> / <code>disconnect()</code> calls are left out. They are in <code>receiver.cpp</code>, <code>receivers/*.cpp</code>, <code>dsp/*.cpp</code> and <code>interfaces/udp_sink_f.cpp</code>, and they connect signal-processing blocks, not Qt objects. <code>receiver</code> is a plain C++ class with no signals or slots; <code>MainWindow</code> calls its methods directly.</p>
+</header>
+
+<section>
+  <h2>Connections between components</h2>
+  <p>Signal senders are on the left and the receiving slots are on the right. Line width is the number of connections and the number in each box is its total. Click a box to highlight its lines and list each signal → slot pair below the graph.</p>
+  <div class="legend">
+    <span><i class="sw" style="background:var(--dock)"></i>Dock widgets and dialogs</span>
+    <span><i class="sw" style="background:var(--core)"></i>Core widgets</span>
+    <span><i class="sw" style="background:var(--net)"></i>Remote control and network</span>
+    <span><i class="sw" style="background:var(--infra)"></i>Timers, shortcuts, menus, singletons</span>
+  </div>
+  <div class="fig"><svg id="g" viewBox="0 0 680 650" role="img" aria-label="Bipartite graph of Qt signal to slot connections"></svg></div>
+  <div id="det"></div>
+</section>
+
+<section>
+  <h2>Main patterns</h2>
+  <ul>
+    <li><b><code>MainWindow</code> is the hub.</b> Almost every dock widget sends its settings changes to <code>MainWindow</code>, which then calls <code>receiver</code> directly.</li>
+    <li><b><code>RemoteControl</code> is a second hub that keeps the network remote in sync with the UI.</b> UI changes reach it through slots. Changes that come in over the network go back out through its <code>new*</code> signals, both to <code>MainWindow</code> and directly to the docks, so their controls update.</li>
+    <li><b>Some widgets talk to each other directly, without going through <code>MainWindow</code>:</b> <code>DockFft</code> → <code>CPlotter</code> (16 display settings), <code>CPlotter</code> → <code>DockFft</code> (range and zoom), <code>DockRxOpt</code> and <code>RemoteControl</code> → <code>CFreqCtrl</code>, and the <code>Bookmarks</code> singleton → <code>CPlotter::updateOverlay</code>.</li>
+    <li><b>Timers, keyboard shortcuts and menu actions feed <code>MainWindow</code>.</b> The menu actions use Qt's automatic by-name connections (15 menu actions plus 4 marker buttons).</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Wiring inside a single widget</h2>
+  <p>These connections stay within one component and are not drawn in the graph.</p>
+  <div class="tablewrap"><table>
+    <tr><th>Component</th><th>Internal connections</th></tr>
+    <tr><td><code>DockRxOpt</code></td><td>Listens to <code>DemodOptions</code> (6 signals), <code>AgcOptions</code> (5) and <code>NbOptions</code> (1); filter shape combo; 17 mode, filter and squelch shortcuts</td></tr>
+    <tr><td><code>DockAudio</code></td><td>Listens to <code>AudioOptions</code> (7 signals); audio spectrum → options; 4 shortcuts</td></tr>
+    <tr><td><code>DockBookmarks</code></td><td>Table view (context menu, activated, double-clicked), model <code>dataChanged</code>, <code>Bookmarks</code> singleton <code>TagListChanged</code> / <code>BookmarksChanged</code>, delete action</td></tr>
+    <tr><td><code>BookmarksTagList</code></td><td>7 cell and context-menu actions</td></tr>
+    <tr><td><code>DockInputCtl</code></td><td>Gain sliders created at runtime → <code>sliderValueChanged</code></td></tr>
+    <tr><td><code>RemoteControl</code></td><td><code>QTcpServer::newConnection</code>, socket <code>readyRead</code> / <code>disconnected</code></td></tr>
+    <tr><td><code>DXCOptions</code></td><td>Socket <code>connected</code> / <code>disconnected</code> / <code>readyRead</code> (feeds <code>DXCSpots</code>)</td></tr>
+    <tr><td><code>CIoConfig</code></td><td>Device, rate and decimation combos, scan button; <code>accept</code> / <code>reject</code> from its <code>.ui</code> file</td></tr>
+    <tr><td><code>RecentConfig</code></td><td><code>configLoaded</code> / <code>configSaved</code>; menu actions via lambdas</td></tr>
+    <tr><td><code>Afsk1200Win</code></td><td><code>CAfsk12::newMessage</code> → text view; close action from <code>.ui</code></td></tr>
+    <tr><td><code>CIqTool</code></td><td>Its timer → <code>timeoutFunction</code></td></tr>
+    <tr><td><code>QtColorPicker</code></td><td>6 popup and button connections</td></tr>
+  </table></div>
+</section>
+
+<section>
+  <h2>Feedback loops around <code>CFreqCtrl</code></h2>
+  <p>There are three loops through <code>CFreqCtrl</code>, and each one stops after at most one extra call. The key detail is in <code>CFreqCtrl::setFrequency()</code> (<code>qtgui/freqctrl.cpp</code>): it returns early when <code>freq == m_Oldfreq</code>, and it sets <code>m_Oldfreq</code> before it emits <code>newFrequency</code>. A synchronous call back into it therefore returns at once.</p>
+
+  <h3>Loop 1: CFreqCtrl → MainWindow → CFreqCtrl (direct call, not a signal)</h3>
+<pre>CFreqCtrl::newFrequency → MainWindow::setNewFrequency
+    → ui-&gt;freqCtrl-&gt;setFrequency(rx_freq)
+        → freq == m_Oldfreq → return</pre>
+  <p>This happens on every tuning step. The value that comes back is the clamped, step-rounded one <code>CFreqCtrl</code> just emitted, so the check always matches.</p>
+
+  <h3>Loop 2: CFreqCtrl ↔ DockRxOpt (a real signal loop)</h3>
+<pre>CFreqCtrl::newFrequency → DockRxOpt::setRxFreq → freqSpinBox-&gt;setValue()
+    (blockSignals(true) → valueChanged not emitted)
+DockRxOpt::on_freqSpinBox_valueChanged → rxFreqChanged → CFreqCtrl::setFrequency</pre>
+  <p>This loop is broken by <code>blockSignals()</code> in <code>DockRxOpt::setRxFreq</code>. Without it, the early return in <code>setFrequency</code> would still stop it. One minor point: <code>rxFreqChanged(1.e3 * freq)</code> turns a kHz <code>double</code> into a <code>qint64</code> by truncating it, so a spin box value like <code>144499.9999…</code> arrives 1 Hz low.</p>
+
+  <h3>Loop 3: RemoteControl → CFreqCtrl → RemoteControl (network tuning)</h3>
+<pre>setNewRemoteFreq → emit newFrequency(freq) → CFreqCtrl::setFrequency
+    → emit newFrequency → RemoteControl::setNewFrequency  (only stores rc_freq)
+                       → MainWindow::setNewFrequency → back to Loop 1</pre>
+  <p>This ends because <code>RemoteControl::setNewFrequency</code> only stores <code>rc_freq</code> and emits nothing. <code>setNewRemoteFreq</code> emits before it sets <code>rc_freq = freq</code>, so the nested call writes <code>rc_freq</code> once and the outer function then writes the same value again. It's redundant but harmless.</p>
+
+  <h3>Not loops, but the work runs twice</h3>
+  <p>Some <code>MainWindow</code> code calls <code>freqCtrl-&gt;setFrequency(x)</code> and then calls <code>setNewFrequency()</code> itself: <code>setIgnoreLimits</code> and the frequency restore in <code>loadConfig</code>. When the frequency actually changes, <code>setNewFrequency</code> runs twice, once through the signal and once from the explicit call, so <code>rx-&gt;set_rf_freq()</code> and the plotter and bookmark updates also run twice. The explicit call is deliberate, for the case where the value didn't change and <code>setFrequency</code> emitted nothing.</p>
+
+  <p class="callout">Everything above depends on <code>m_Oldfreq</code> being updated before <code>emit newFrequency</code>. If someone moves the emit above that line, or adds a receiver that adjusts the frequency and sends a different value back (for example an LNB or offset correction applied inside a slot), Loop 1 becomes a real recursion.</p>
+</section>
+
+<section>
+  <h2>When <code>MainWindow::setIgnoreLimits</code> runs</h2>
+  <p>It is called from one place only: the <code>DockInputCtl::ignoreLimitsChanged(bool)</code> signal. No code calls it directly. That signal is emitted in two situations.</p>
+  <ol style="margin:0;padding-left:20px;max-width:72ch">
+    <li><b>The user clicks "Ignore limits" in the Input controls dock.</b> <code>ignoreButton</code> <code>toggled</code> → <code>DockInputCtl::on_ignoreButton_toggled</code> (auto-connected by name) → <code>emit ignoreLimitsChanged(checked)</code>.</li>
+    <li><b>Whenever <code>DockInputCtl::readSettings()</code> runs.</b> It calls <code>setIgnoreLimits(bool_val)</code> (which calls <code>ui-&gt;ignoreButton-&gt;setChecked()</code>) and then <code>emit ignoreLimitsChanged(bool_val)</code>. <code>readSettings()</code> is called from:
+      <ul>
+        <li><code>MainWindow::loadConfig()</code>, which runs at startup, from File → Load settings, from the recent-configs menu (<code>loadConfigSlot</code>), after the I/O device dialog (<code>on_actionIoConfig_triggered</code>), from <code>firstTimeConfig</code>, and from <code>saveConfig</code>;</li>
+        <li><code>MainWindow::stopIqPlayback()</code>, which restores the input settings after I/Q file playback ends.</li>
+      </ul>
+    </li>
+  </ol>
+  <p class="callout"><b>It can run twice in a row.</b> If the stored value differs from the button's current state, <code>setChecked()</code> fires <code>toggled</code>, which emits <code>ignoreLimitsChanged</code>; the explicit <code>emit</code> on the next line then sends it again. Each run calls <code>updateHWFrequencyRange</code>, calls <code>freqCtrl-&gt;setFrequency</code> (Loop 1), and calls <code>setNewFrequency</code> explicitly, so <code>rx-&gt;set_rf_freq()</code> can be called up to four times. The repeat is harmless because every step is idempotent, but it is wasted work during config load. To fix it, wrap the <code>setChecked</code> in <code>blockSignals</code>, as <code>DockRxOpt::setRxFreq</code> does, or drop the explicit <code>emit</code> and accept that no signal fires when the state is unchanged.</p>
+</section>
+
+<section>
+  <h2><code>CIqTool</code>: the I/Q recorder and player</h2>
+  <p><code>CIqTool</code> (C + I/Q, in <code>qtgui/iq_tool.h</code> and <code>qtgui/iq_tool.cpp</code>) is the <code>QDialog</code> behind Tools → I/Q recorder. It records the raw complex baseband stream from the SDR into files in a folder you choose, lists the recordings there, and plays one back in place of the live device, with a seek slider. It reads each file's sample rate and center frequency from its name (<code>parseFileName</code>, with names like <code>gqrx_YYYYMMDD_HHMMSS_&lt;freq&gt;_&lt;rate&gt;_fc.raw</code>), and a timer (<code>timeoutFunction</code>) updates the position and time display.</p>
+  <p>It doesn't record or play anything itself. It only emits requests. <code>MainWindow</code> receives them and calls <code>receiver</code>, which rewires the GNU Radio graph (file sink or file source); those rewiring calls are GNU Radio <code>connect()</code> calls, not Qt ones.</p>
+  <div class="tablewrap"><table>
+    <tr><th>Signal</th><th>Connected to</th></tr>
+    <tr><td><code>startRecording(dir, format)</code></td><td><code>MainWindow::startIqRecording</code>, <code>RemoteControl::startIqRecorder</code></td></tr>
+    <tr><td><code>stopRecording()</code></td><td><code>MainWindow::stopIqRecording</code>, <code>RemoteControl::stopIqRecorder</code></td></tr>
+    <tr><td><code>startPlayback(file, rate, center_freq)</code></td><td><code>MainWindow::startIqPlayback</code></td></tr>
+    <tr><td><code>stopPlayback()</code></td><td><code>MainWindow::stopIqPlayback</code></td></tr>
+    <tr><td><code>seek(pos)</code></td><td><code>MainWindow::seekIqFile</code></td></tr>
+  </table></div>
+  <p>Incoming slots: <code>startIqRecorder()</code> and <code>stopIqRecorder()</code> let <code>RemoteControl</code> start and stop recording over the network; <code>cancelRecording()</code> and <code>cancelPlayback()</code> let <code>MainWindow</code> reset the buttons when something fails. Stopping a playback calls <code>DockInputCtl::readSettings()</code>, which is one of the triggers for the double <code>setIgnoreLimits</code> call above.</p>
+</section>
+
+</main>
+<script>
+const cat={DockInputCtl:'p',DockRxOpt:'p',DockAudio:'p',DockFft:'p',DockRDS:'p',DockBookmarks:'p',CIqTool:'p',Afsk1200Win:'p',CFreqCtrl:'t',CPlotter:'t',MainWindow:'t',RemoteControl:'c',DXCSpots:'c',QTimer:'g',QShortcut:'g','Menu actions (auto)':'g','Bookmarks (singleton)':'g',RecentConfig:'g'};
+const E=[
+['QTimer','MainWindow',['meter_timer timeout → meterTimeout','iq_fft_timer timeout → iqFftTimeout','audio_fft_timer timeout → audioFftTimeout','dec_timer timeout → decoderTimeout','rds_timer timeout → rdsTimeout']],
+['QShortcut','MainWindow',['activated → frequencyFocusShortcut','activated → rxOffsetZeroShortcut','activated → toggleMarkers']],
+['QShortcut','CPlotter',['activated → clearWaterfall']],
+['Menu actions (auto)','MainWindow',['actionX triggered → on_actionX_triggered (15 menu actions, connectSlotsByName)','set/clearMarkerButtonA/B clicked → on_…_clicked (4)','actionQuit triggered → close (mainwindow.ui)']],
+['CFreqCtrl','MainWindow',['newFrequency → setNewFrequency']],
+['CFreqCtrl','RemoteControl',['newFrequency → setNewFrequency']],
+['CFreqCtrl','DockAudio',['newFrequency → setRxFrequency']],
+['CFreqCtrl','DockRxOpt',['newFrequency → setRxFreq']],
+['DockInputCtl','MainWindow',['lnbLoChanged → setLnbLo','gainChanged → setGain','autoGainChanged → setAutoGain','freqCorrChanged → setFreqCorr','iqSwapChanged → setIqSwap','dcCancelChanged → setDcCancel','iqBalanceChanged → setIqBalance','ignoreLimitsChanged → setIgnoreLimits','antennaSelected → setAntenna','freqCtrlResetChanged → setFreqCtrlReset','invertScrollingChanged → setInvertScrolling']],
+['DockInputCtl','RemoteControl',['lnbLoChanged → setLnbLo','gainChanged → setGain']],
+['DockRxOpt','CFreqCtrl',['rxFreqChanged → setFrequency']],
+['DockRxOpt','MainWindow',['filterOffsetChanged → setFilterOffset','demodSelected → selectDemod','fmMaxdevSelected → setFmMaxdev','fmEmphSelected → setFmEmph','amDcrToggled → setAmDcr','cwOffsetChanged → setCwOffset','amSyncDcrToggled → setAmSyncDcr','amSyncPllBwSelected → setAmSyncPllBw','agcToggled → setAgcOn','agcHangToggled → setAgcHang','agcThresholdChanged → setAgcThreshold','agcSlopeChanged → setAgcSlope','agcGainChanged → setAgcGain','agcDecayChanged → setAgcDecay','noiseBlankerChanged → setNoiseBlanker','sqlLevelChanged → setSqlLevel','sqlAutoClicked → setSqlLevelAuto']],
+['DockRxOpt','RemoteControl',['filterOffsetChanged → setFilterOffset','demodSelected → setMode','sqlLevelChanged → setSquelchLevel']],
+['DockAudio','MainWindow',['audioGainChanged → setAudioGain','audioStreamingStarted → startAudioStream','audioStreamingStopped → stopAudioStreaming','audioRecStarted → startAudioRec','audioRecStopped → stopAudioRec','audioPlayStarted → startAudioPlayback','audioPlayStopped → stopAudioPlayback','fftRateChanged → setAudioFftRate']],
+['DockAudio','RemoteControl',['audioGainChanged → setAudioGain','audioRecStarted → startAudioRecorder','audioRecStopped → stopAudioRecorder','audioMuted → setAudioMuted']],
+['DockFft','MainWindow',['fftSizeChanged → setIqFftSize','fftRateChanged → setIqFftRate','fftWindowChanged → setIqFftWindow','wfSpanChanged → setWfTimeSpan','fftSplitChanged → setIqFftSplit','plotScaleChanged → plotScaleChanged','markersChanged → enableMarkers','fftColorChanged → setFftColor','fftFillToggled → enableFftFill']],
+['DockFft','CPlotter',['fftAvgChanged → setFftAvg','fftZoomChanged → zoomOnXAxis','waterfallModeChanged → setWaterfallMode','plotModeChanged → setPlotMode','plotScaleChanged → setPlotScale','resetFftZoom → resetHorizontalZoom','gotoFftCenter → moveToCenterFreq','gotoDemodFreq → moveToDemodFreq','bandPlanChanged → enableBandPlan','markersChanged → enableMarkers','wfColormapChanged → setWfColormap','pandapterRangeChanged → setPandapterRange','waterfallRangeChanged → setWaterfallRange','fftMaxHoldToggled → enableMaxHold','fftMinHoldToggled → enableMinHold','peakDetectToggled → enablePeakDetect']],
+['DockFft','DockAudio',['wfColormapChanged → setWfColormap']],
+['DockRDS','MainWindow',['rdsDecoderToggled → setRdsDecoder']],
+['DockRDS','RemoteControl',['rdsPI → rdsPI','stationChanged → setRdsStation','radiotextChanged → setRdsRadiotext']],
+['DockBookmarks','MainWindow',['newBookmarkActivated → onBookmarkActivated','actionAddBookmark triggered → on_actionAddBookmark_triggered']],
+['CIqTool','MainWindow',['startRecording → startIqRecording','stopRecording → stopIqRecording','startPlayback → startIqPlayback','stopPlayback → stopIqPlayback','seek → seekIqFile']],
+['CIqTool','RemoteControl',['startRecording → startIqRecorder','stopRecording → stopIqRecorder']],
+['CPlotter','MainWindow',['newDemodFreq → on_plotter_newDemodFreq (auto)','newFilterFreq → on_plotter_newFilterFreq (auto)','newSize → setWfSize','markerSelectA → setMarkerA','markerSelectB → setMarkerB']],
+['CPlotter','DockFft',['pandapterRangeChanged → setPandapterRange','newZoomLevel → setZoomLevel']],
+['CPlotter','RemoteControl',['newFilterFreq → setPassband']],
+['RemoteControl','MainWindow',['newFilterOffset → setFilterOffset','newLnbLo → setLnbLo','newMode → selectDemod','newSquelchLevel → setSqlLevel','newPassband → setPassband','dspChanged → on_actionDSP_triggered']],
+['RemoteControl','CFreqCtrl',['newFrequency → setFrequency']],
+['RemoteControl','DockRxOpt',['newFilterOffset → setFilterOffset','newMode → setCurrentDemod','newSquelchLevel → setSquelchLevel']],
+['RemoteControl','DockInputCtl',['newLnbLo → setLnbLo','gainChanged → setGain']],
+['RemoteControl','DockAudio',['newAudioGain → setAudioGainDb','startAudioRecorderEvent → startAudioRecorder','stopAudioRecorderEvent → stopAudioRecorder','newAudioMuted → setAudioMuted']],
+['RemoteControl','DockRDS',['newRDSmode → setRDSmode']],
+['RemoteControl','CIqTool',['startIqRecorderEvent → startIqRecorder','stopIqRecorderEvent → stopIqRecorder']],
+['RemoteControl','CPlotter',['bookmarksChanged → updateOverlay']],
+['Bookmarks (singleton)','CPlotter',['BookmarksChanged → updateOverlay']],
+['DXCSpots','MainWindow',['dxcSpotsUpdated → updateClusterSpots']],
+['RecentConfig','MainWindow',['loadConfig → loadConfigSlot']],
+['Afsk1200Win','MainWindow',['windowClosed → afsk1200win_closed']]
+];
+const L=['QTimer','QShortcut','Menu actions (auto)','CFreqCtrl','CPlotter','DockInputCtl','DockRxOpt','DockAudio','DockFft','DockRDS','DockBookmarks','CIqTool','RemoteControl','Bookmarks (singleton)','DXCSpots','RecentConfig','Afsk1200Win'];
+const R=['MainWindow','CFreqCtrl','CPlotter','DockInputCtl','DockRxOpt','DockAudio','DockFft','DockRDS','CIqTool','RemoteControl'];
+const strokeVar={p:'var(--dock)',t:'var(--core)',c:'var(--net)',g:'var(--infra)'};
+const NS='http://www.w3.org/2000/svg',g=document.getElementById('g');
+const H=30,top0=10,step=37,W=180,xl=10,xr=490;
+const ly=n=>top0+L.indexOf(n)*step+H/2;
+const rstep=(L.length-1)*step/(R.length-1);
+const ry=n=>top0+R.indexOf(n)*rstep+H/2;
+const mk=(t,a)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);return e};
+const sum=(n,side)=>E.filter(e=>e[side]===n).reduce((s,e)=>s+e[2].length,0);
+const eg=mk('g',{});g.appendChild(eg);
+const paths=E.map(e=>{const y1=ly(e[0]),y2=ry(e[1]),x1=xl+W,x2=xr;
+  const p=mk('path',{class:'e',d:`M${x1} ${y1} C${x1+120} ${y1},${x2-120} ${y2},${x2} ${y2}`,'stroke-width':Math.min(1+e[2].length*0.35,7),opacity:0.45});
+  p.style.stroke=strokeVar[cat[e[0]]];eg.appendChild(p);return p});
+const nodes=[];
+function node(n,x,y,side){const gg=mk('g',{class:'nd k-'+cat[n],tabindex:0,role:'button','aria-label':n});
+  gg.appendChild(mk('rect',{x,y:y-H/2,width:W,height:H,rx:6}));
+  const t=mk('text',{class:'n',x:x+10,y,'dominant-baseline':'central'});t.textContent=n;gg.appendChild(t);
+  const s=mk('text',{class:'c',x:x+W-10,y,'text-anchor':'end','dominant-baseline':'central'});s.textContent=sum(n,side);gg.appendChild(s);
+  gg.addEventListener('click',()=>sel(n,side,gg));
+  gg.addEventListener('keydown',ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();sel(n,side,gg)}});
+  g.appendChild(gg);nodes.push(gg);return gg}
+L.forEach(n=>node(n,xl,ly(n),0));
+const rnodes=R.map(n=>node(n,xr,ry(n),1));
+g.setAttribute('viewBox',`0 0 680 ${top0+L.length*step}`);
+function esc(s){return s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}
+function sel(n,side,el){
+  nodes.forEach(x=>x.classList.remove('sel'));el.classList.add('sel');
+  let h=`<div style="color:var(--muted);font-size:13px">${side?'Slots on':'Signals from'} <code style="display:inline">${esc(n)}</code></div>`;
+  E.forEach((e,i)=>{const on=e[side]===n;paths[i].setAttribute('opacity',on?0.95:0.06);
+    if(on)h+=`<div class="grp"><b>${esc(e[0])} → ${esc(e[1])}</b> (${e[2].length})`+e[2].map(s=>`<code>${esc(s)}</code>`).join('')+'</div>'});
+  document.getElementById('det').innerHTML=h}
+sel('MainWindow',1,rnodes[0]);
+</script>
+</body>
+</html>
