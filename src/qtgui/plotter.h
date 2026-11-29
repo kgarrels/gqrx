@@ -153,6 +153,7 @@ public:
 
     float   m_autoRange_noiseFloor = 0.0f;  // noise floor for auto range
     float   m_autoRange_minAvg = 0.0f;      // moving average of the lowest bins
+    std::vector<float> m_autoRangeBuf;      // scratch buffer for noise floor detection
     bool    m_autoRangeActive = false;      // auto range mode enabled
     bool    m_autoRangeAllowed = false;     // only RF plotter can do autorange
 

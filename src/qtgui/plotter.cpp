@@ -1967,12 +1967,15 @@ void CPlotter::updateAutoRange(int size)
     if (size - 2 * offset < 16)
         return;
 
-    std::vector<float> fftCopy(m_fftIIR.begin() + offset, m_fftIIR.end() - offset);
-    std::sort(fftCopy.begin(), fftCopy.end());
+    // Reuse the scratch buffer to avoid a heap allocation per frame
+    m_autoRangeBuf.assign(m_fftIIR.begin() + offset, m_fftIIR.end() - offset);
 
-    // average the lowest bins
-    const int bins = (int)fftCopy.size() / 16;
-    const float lowestValue = std::accumulate(fftCopy.begin(), fftCopy.begin() + bins, 0.0f) / bins;
+    // Average the lowest bins. Only the set of lowest values matters, not
+    // their order, so a partial partition (O(n)) is enough instead of a full
+    // sort (O(n log n)).
+    const int bins = (int)m_autoRangeBuf.size() / 16;
+    std::nth_element(m_autoRangeBuf.begin(), m_autoRangeBuf.begin() + bins, m_autoRangeBuf.end());
+    const float lowestValue = std::accumulate(m_autoRangeBuf.begin(), m_autoRangeBuf.begin() + bins, 0.0f) / bins;
     if (std::isnan(lowestValue))
     {
         qCDebug(plotter) << "autorange: lowestValue NaN";
@@ -1980,7 +1983,7 @@ void CPlotter::updateAutoRange(int size)
     }
 
     // moving average
-    const float alpha = 0.3f;
+    const float alpha = 0.5f;
     m_autoRange_minAvg = alpha * lowestValue + (1.0f - alpha) * m_autoRange_minAvg;
 
     const float mindB = 10.0f * log10f(m_autoRange_minAvg);
