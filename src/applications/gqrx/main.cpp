@@ -172,7 +172,7 @@ int main(int argc, char *argv[])
            
             QProcess ahProcess;
             ahProcess.setProcessEnvironment(env);
-            QString program = "open -j \"/Applications/Audio Hijack.app\"";
+            QString program = "open -g -j \"/Applications/Audio Hijack.app\"";
             qInfo() << "launch " << program;
             ahProcess.startCommand(program);
 
