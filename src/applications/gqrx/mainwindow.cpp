@@ -2163,6 +2163,17 @@ void MainWindow::on_plotter_newDemodFreq(qint64 freq, qint64 delta)
     // set RX filter
     rx->set_filter_offset((double) delta);
 
+    // Retune the hardware if the plotter center moved (e.g. x-axis drag,
+    // which keeps the demod freq). Don't rely on freqCtrl emitting
+    // newFrequency: it stays silent when the demod freq is unchanged.
+    qint64 hw_freq = freq - delta - d_lnb_lo;
+    if (hw_freq != d_hw_freq)
+    {
+        d_hw_freq = hw_freq;
+        rx->set_rf_freq((double) d_hw_freq);
+        uiDockRxOpt->setHwFreq(d_hw_freq);
+    }
+
     // update RF freq label and channel filter offset
     uiDockRxOpt->setFilterOffset(delta);
     ui->freqCtrl->setFrequency(freq);
