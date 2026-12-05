@@ -125,6 +125,8 @@ public:
 
     double      set_input_rate(double rate);
     double      get_input_rate(void) const { return d_input_rate; }
+    const std::string &get_input_device(void) const { return input_devstr; }
+    SoapySDR::RangeList get_input_rate_ranges(void) const;
 
     unsigned int    set_input_decim(unsigned int decim);
     unsigned int    get_input_decim(void) const { return d_decim; }

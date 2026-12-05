@@ -20,8 +20,11 @@
  * the Free Software Foundation, Inc., 51 Franklin Street,
  * Boston, MA 02110-1301, USA.
  */
+#include <cmath>
 #include <iomanip>
+#include <set>
 #include <QDebug>
+#include <QFont>
 #include <QFile>
 #include <QPushButton>
 #include <QSettings>
@@ -45,11 +48,13 @@
 
 CIoConfig::CIoConfig(QSettings * settings,
                      std::map<QString, QVariant> &devList,
+                     RateQuery rateQuery,
                      QWidget *parent) :
     QDialog(parent),
     ui(new Ui::CIoConfig),
     m_settings(settings),
-    m_devList(&devList)
+    m_devList(&devList),
+    m_rateQuery(std::move(rateQuery))
 {
     ui->setupUi(this);
 
@@ -228,6 +233,9 @@ void CIoConfig::saveConfig()
 /**
  * @brief Update list of sample rates based on selected device.
  * @param rate The current sample rate from the configuration.
+ *
+ * The device is asked for the sample rates it supports. If it cannot answer,
+ * a built-in list for the device type is used instead.
  */
 void CIoConfig::updateInputSampleRates(int rate)
 {
@@ -236,6 +244,178 @@ void CIoConfig::updateInputSampleRates(int rate)
     if (ui->inDevEdit->text().isEmpty())
         return;
 
+    // The built-in list also provides the default selection and the
+    // candidate rates for devices that report continuous ranges.
+    addFallbackSampleRates(rate);
+
+    QStringList fallback;
+    for (int i = 0; i < ui->inSrCombo->count(); i++)
+        fallback << ui->inSrCombo->itemText(i);
+    QString preferred = ui->inSrCombo->currentText();
+
+    QSet<qint64> confirmed;
+    QStringList devRates = queryDeviceSampleRates(ui->inDevEdit->text(), fallback, confirmed);
+    if (!devRates.isEmpty())
+    {
+        ui->inSrCombo->clear();
+        ui->inSrCombo->addItems(devRates);
+
+        // show the rates reported by the device itself in bold
+        QFont boldFont = ui->inSrCombo->font();
+        boldFont.setBold(true);
+        for (int i = 0; i < devRates.size(); i++)
+            if (confirmed.contains(devRates[i].toLongLong()))
+                ui->inSrCombo->setItemData(i, boldFont, Qt::FontRole);
+
+        int idx = ui->inSrCombo->findText(preferred);
+        if (idx < 0 && rate > 0)
+        {
+            // keep the configured rate even if the device does not list it
+            ui->inSrCombo->insertItem(0, preferred);
+            idx = 0;
+        }
+        else if (idx < 0)
+        {
+            // select the supported rate closest to the default one
+            double target = preferred.toDouble();
+            double best = -1.0;
+            for (int i = 0; i < devRates.size(); i++)
+            {
+                double diff = std::fabs(devRates[i].toDouble() - target);
+                if (best < 0.0 || diff < best)
+                {
+                    best = diff;
+                    idx = i;
+                }
+            }
+        }
+        ui->inSrCombo->setCurrentIndex(idx);
+    }
+
+    updateDecimations();
+}
+
+/**
+ * @brief Ask a SoapySDR device for its supported sample rates.
+ * @param devstr The device string.
+ * @param candidates Rates to offer within continuous sample rate ranges.
+ * @param confirmed Receives the rates explicitly reported by the device, as
+ *                  opposed to candidates picked from within a range.
+ * @return The supported sample rates, or an empty list if the device could
+ *         not be queried.
+ */
+QStringList CIoConfig::queryDeviceSampleRates(const QString &devstr,
+                                              const QStringList &candidates,
+                                              QSet<qint64> &confirmed)
+{
+    confirmed.clear();
+
+    SoapySDR::RangeList ranges;
+
+    if (m_rateCache.contains(devstr))
+    {
+        ranges = m_rateCache.value(devstr);
+    }
+    else
+    {
+        // Only real SoapySDR device strings; anything else (e.g. "file=" or
+        // legacy strings) could make SoapySDR open an unrelated device.
+        SoapySDR::Kwargs args = SoapySDR::KwargsFromString(devstr.toStdString());
+        if (!args.count("driver"))
+            return {};
+
+        // The receiver may already have this device open
+        if (m_rateQuery)
+            ranges = m_rateQuery(devstr.toStdString());
+
+        if (ranges.empty())
+        {
+            SoapySDR::Device *dev = nullptr;
+            try
+            {
+                dev = SoapySDR::Device::make(args);
+                if (dev)
+                    ranges = dev->getSampleRateRange(SOAPY_SDR_RX, 0);
+            }
+            catch (const std::exception &e)
+            {
+                qDebug() << __func__ << ": Could not query" << devstr << ":" << e.what();
+            }
+            if (dev)
+                SoapySDR::Device::unmake(dev);
+        }
+
+        // also cache failures, opening a device can be slow
+        m_rateCache.insert(devstr, ranges);
+    }
+
+    if (ranges.empty())
+        return {};
+
+    std::set<qint64> rates;
+    for (const auto &range : ranges)
+    {
+        double min = range.minimum();
+        double max = range.maximum();
+        double step = range.step();
+
+        if (max < min || max <= 0.0)
+            continue;
+
+        if (max - min < 1.0)
+        {
+            rates.insert(qRound64(min));
+            confirmed.insert(qRound64(min));
+        }
+        else if (step >= 1.0 && (max - min) / step <= 100.0)
+        {
+            for (double r = min; r <= max + 0.5; r += step)
+            {
+                rates.insert(qRound64(r));
+                confirmed.insert(qRound64(r));
+            }
+        }
+        else
+        {
+            // continuous range: offer the end points and suitable candidates
+            rates.insert(qRound64(min));
+            rates.insert(qRound64(max));
+            confirmed.insert(qRound64(min));
+            confirmed.insert(qRound64(max));
+            for (const auto &c : candidates)
+            {
+                double r = c.toDouble();
+                if (r >= min && r <= max)
+                    rates.insert(qRound64(r));
+            }
+            // no candidates in range: add a 1-2-2.5-5 series
+            for (double decade = 1.0e3; decade <= max; decade *= 10.0)
+            {
+                for (double m : {1.0, 2.0, 2.5, 5.0})
+                {
+                    double r = m * decade;
+                    if (r > min && r < max)
+                        rates.insert(qRound64(r));
+                }
+            }
+        }
+    }
+
+    QStringList result;
+    for (auto r : rates)
+        if (r > 0)
+            result << QString::number(r);
+
+    qDebug() << __func__ << ":" << devstr << "supports" << result;
+    return result;
+}
+
+/**
+ * @brief Fill the sample rate list with built-in values for the device type.
+ * @param rate The current sample rate from the configuration.
+ */
+void CIoConfig::addFallbackSampleRates(int rate)
+{
     if (ui->inDevEdit->text().contains("fcd"))
     {
         if (ui->inDevCombo->currentText().contains("V2"))   // V2.0 or V2_0
@@ -539,8 +719,6 @@ void CIoConfig::updateInputSampleRates(int rate)
         if (rate > 0)
             ui->inSrCombo->addItem(QString("%1").arg(rate));
     }
-
-    updateDecimations();
 }
 
 /**

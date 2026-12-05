@@ -312,6 +312,27 @@ bool receiver::parse_file_devstr(const std::string &devstr, std::string &filenam
  * @brief Select new input device.
  * @param device
  */
+/**
+ * @brief Get the sample rate ranges supported by the active input device.
+ * @return The ranges reported by the device, or an empty list if there is no
+ *         SoapySDR source or the device cannot report its sample rates.
+ */
+SoapySDR::RangeList receiver::get_input_rate_ranges(void) const
+{
+    if (!soapy_src)
+        return {};
+
+    try
+    {
+        return soapy_src->get_sample_rate_range(0);
+    }
+    catch (const std::exception &e)
+    {
+        std::cerr << "Failed to get sample rate range: " << e.what() << std::endl;
+        return {};
+    }
+}
+
 void receiver::set_input_device(const std::string device)
 {
     qDebug() << "Set input device:";

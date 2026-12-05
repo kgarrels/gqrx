@@ -23,9 +23,14 @@
 #ifndef IOCONFIG_H
 #define IOCONFIG_H
 
+#include <functional>
 #include <QDialog>
+#include <QHash>
+#include <QSet>
 #include <QSettings>
 #include <QString>
+#include <QStringList>
+#include <SoapySDR/Types.hpp>
 
 #ifdef WITH_PULSEAUDIO
 #include "pulseaudio/pa_device_list.h"
@@ -46,7 +51,11 @@ class CIoConfig : public QDialog
     Q_OBJECT
 
 public:
-    explicit CIoConfig(QSettings *settings, std::map<QString, QVariant> &devList, QWidget *parent = 0);
+    /** Returns the sample rate ranges of an already open device, or an empty list. */
+    using RateQuery = std::function<SoapySDR::RangeList(const std::string &devstr)>;
+
+    explicit CIoConfig(QSettings *settings, std::map<QString, QVariant> &devList,
+                       RateQuery rateQuery = nullptr, QWidget *parent = 0);
     virtual ~CIoConfig();
     static void getDeviceList(std::map<QString, QVariant> &devList);
 
@@ -60,6 +69,9 @@ private slots:
 
 private:
     void updateInputSampleRates(int rate);
+    void addFallbackSampleRates(int rate);
+    QStringList queryDeviceSampleRates(const QString &devstr, const QStringList &candidates,
+                                       QSet<qint64> &confirmed);
     void updateDecimations(void);
     void updateInDev(const QSettings *settings, const std::map<QString, QVariant> &devList);
     void updateOutDev();
@@ -72,6 +84,8 @@ private:
     QSettings      *m_settings;
     QPushButton    *m_scanButton;
     std::map<QString, QVariant> *m_devList; // will point to devList from constructor
+    RateQuery       m_rateQuery;
+    QHash<QString, SoapySDR::RangeList> m_rateCache; // sample rate ranges per device string
 
 #ifdef WITH_PULSEAUDIO
     vector<pa_device>           outDevList;

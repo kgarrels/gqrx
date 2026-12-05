@@ -2044,7 +2044,7 @@ int MainWindow::on_actionIoConfig_triggered()
 {
     qDebug() << "Configure I/O devices.";
 
-    auto *ioconf = new CIoConfig(m_settings, devList);
+    auto *ioconf = new CIoConfig(m_settings, devList, inputRateQuery());
     auto confres = ioconf->exec();
 
     if (confres == QDialog::Accepted)
@@ -2071,12 +2071,27 @@ int MainWindow::on_actionIoConfig_triggered()
 }
 
 
+/**
+ * @brief Sample rate query for the I/O configurator.
+ *
+ * Answers for the device the receiver already has open, which may not be
+ * opened a second time by the configurator.
+ */
+CIoConfig::RateQuery MainWindow::inputRateQuery()
+{
+    return [this](const std::string &devstr) -> SoapySDR::RangeList {
+        if (rx && devstr == rx->get_input_device())
+            return rx->get_input_rate_ranges();
+        return {};
+    };
+}
+
 /** Run first time configurator. */
 int MainWindow::firstTimeConfig()
 {
     qDebug() << __func__;
 
-    auto *ioconf = new CIoConfig(m_settings, devList);
+    auto *ioconf = new CIoConfig(m_settings, devList, inputRateQuery());
     auto confres = ioconf->exec();
 
     if (confres == QDialog::Accepted)

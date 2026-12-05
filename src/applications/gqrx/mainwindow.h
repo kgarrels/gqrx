@@ -42,6 +42,7 @@
 #include "qtgui/afsk1200win.h"
 #include "qtgui/iq_tool.h"
 #include "qtgui/dxc_options.h"
+#include "qtgui/ioconfig.h"
 
 #include "applications/gqrx/recentconfig.h"
 #include "applications/gqrx/remote_control.h"
@@ -140,6 +141,7 @@ private:
     void updateFrequencyRange();
     void updateDeltaAndCenter();
     void updateGainStages(bool read_from_device);
+    CIoConfig::RateQuery inputRateQuery();
     void showSimpleTextFile(const QString &resource_path,
                             const QString &window_title);
     /* key shortcuts */
