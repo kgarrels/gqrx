@@ -76,6 +76,12 @@ MainWindow::MainWindow(const QString& cfgfile, bool edit_conf, QWidget *parent) 
     dec_afsk1200(nullptr)
 {
     ui->setupUi(this);
+#ifdef Q_OS_MACOS
+    /* Hovering the grip of a movable toolbar makes Qt build a SizeAllCursor
+     * from a pixmap, which crashes in QImage::toCGImage() (Qt 6.11.1 on
+     * macOS 27). Keep the toolbar fixed until Qt is fixed. */
+    ui->mainToolBar->setMovable(false);
+#endif
     BandPlan::create();
     Bookmarks::create();
     DXCSpots::create();
