@@ -24,6 +24,7 @@
 #define REMOTE_CONTROL_H
 
 #include <QObject>
+#include <QProcess>
 #include <QSettings>
 #include <QString>
 #include <QStringList>
@@ -96,6 +97,11 @@ public:
     }
     void          setRigSyncConfig(const RigSyncConfig &config);
     QString       rigSyncStatus() const;
+
+    /* Application launched with gqrx and quit when gqrx exits (e.g. Audio Hijack) */
+    bool    launchAppEnabled() const { return launch_app_enabled; }
+    QString launchAppPath() const { return launch_app_path; }
+    void    setLaunchApp(bool enabled, const QString &path);
 
 public slots:
     void setNewFrequency(qint64 freq);
@@ -175,6 +181,13 @@ private:
 
     RigSyncConfig rig_sync_cfg;    /*!< TS-890 sync settings */
     RigSync      *rig_sync;        /*!< TS-890 sync, nullptr if not built in */
+
+    bool        launch_app_enabled;   /*!< Launch launch_app_path with gqrx */
+    QString     launch_app_path;      /*!< Application to launch */
+    QString     launched_app;         /*!< App we launched and must quit, empty if none */
+    QProcess    launch_proc;          /*!< The launched app (not on macOS) */
+    void        launchApp();
+    void        quitLaunchedApp();
 
     void        setNewRemoteFreq(qint64 freq);
     void        addBookmark(QString name, QString tag);

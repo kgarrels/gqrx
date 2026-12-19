@@ -21,6 +21,8 @@
  * Boston, MA 02110-1301, USA.
  */
 #include <algorithm>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QList>
 #include <QListWidgetItem>
 
@@ -157,4 +159,35 @@ RigSyncConfig RemoteControlSettings::getRigSyncConfig(void) const
     if (!host.isEmpty())
         config.catHost = host;
     return config;
+}
+
+void RemoteControlSettings::setLaunchApp(bool enabled, const QString &path)
+{
+    ui->launchAppGroup->setChecked(enabled);
+    ui->launchAppEdit->setText(path);
+}
+
+bool RemoteControlSettings::getLaunchAppEnabled(void) const
+{
+    return ui->launchAppGroup->isChecked();
+}
+
+QString RemoteControlSettings::getLaunchAppPath(void) const
+{
+    return ui->launchAppEdit->text().trimmed();
+}
+
+void RemoteControlSettings::on_launchAppBrowseButton_clicked(void)
+{
+    const QString current = getLaunchAppPath();
+#ifdef Q_OS_MACOS
+    const QString dir = current.isEmpty() ? "/Applications" : QFileInfo(current).absolutePath();
+    const QString filter = tr("Applications (*.app)");
+#else
+    const QString dir = current.isEmpty() ? QString() : QFileInfo(current).absolutePath();
+    const QString filter;
+#endif
+    const QString path = QFileDialog::getOpenFileName(this, tr("Select application"), dir, filter);
+    if (!path.isEmpty())
+        ui->launchAppEdit->setText(path);
 }

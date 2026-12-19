@@ -23,6 +23,8 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <QFileInfo>
+#include <QProcess>
 #include <QString>
 #include <QStringList>
 #include "remote_control.h"
@@ -46,6 +48,8 @@ static_assert((int)RigSync::GQ_AM == (int)DockRxOpt::MODE_AM &&
 
 #define DEFAULT_RC_PORT            7356
 #define DEFAULT_RC_ALLOWED_HOSTS   "127.0.0.1"
+#define DEFAULT_LAUNCH_APP_ENABLED true
+#define DEFAULT_LAUNCH_APP_PATH    "/Applications/Audio Hijack.app"
 
 Q_LOGGING_CATEGORY(remote, "remote")
 
@@ -83,6 +87,8 @@ RemoteControl::RemoteControl(QObject *parent) :
 
     connect(&rc_server, SIGNAL(newConnection()), this, SLOT(acceptConnection()));
 
+    launch_app_enabled = false;     // readSettings() applies the defaults
+
     rig_sync = nullptr;
 #ifdef WITH_RIG_SYNC
     rig_sync = new RigSync(*this, this);    // changes gqrx through the rig*() functions below
@@ -92,6 +98,68 @@ RemoteControl::RemoteControl(QObject *parent) :
 RemoteControl::~RemoteControl()
 {
     stop_server();
+    quitLaunchedApp();
+}
+
+/*! \brief Set the application launched with gqrx.
+ *
+ * Takes effect at once: the app we launched before is quit, and the new one
+ * is launched if enabled.
+ */
+void RemoteControl::setLaunchApp(bool enabled, const QString &path)
+{
+    const QString app = path.trimmed();
+    const QString want = (enabled && !app.isEmpty()) ? app : QString();
+
+    launch_app_enabled = enabled;
+    launch_app_path = app;
+
+    if (want == launched_app)
+        return;
+
+    quitLaunchedApp();
+    if (!want.isEmpty())
+        launchApp();
+}
+
+void RemoteControl::launchApp()
+{
+    qCInfo(remote) << "launch" << launch_app_path;
+#ifdef Q_OS_MACOS
+    // -g: keep gqrx in front, -j: launch hidden
+    if (!QProcess::startDetached("open", {"-g", "-j", launch_app_path}))
+    {
+        qCWarning(remote) << "could not launch" << launch_app_path;
+        return;
+    }
+#else
+    launch_proc.start(launch_app_path, QStringList());
+    if (!launch_proc.waitForStarted(3000))
+    {
+        qCWarning(remote) << "could not launch" << launch_app_path << launch_proc.errorString();
+        return;
+    }
+#endif
+    launched_app = launch_app_path;
+}
+
+void RemoteControl::quitLaunchedApp()
+{
+    if (launched_app.isEmpty())
+        return;
+
+    qCInfo(remote) << "quit" << launched_app;
+#ifdef Q_OS_MACOS
+    // SIGTERM the processes inside the app bundle. A polite AppleScript
+    // quit is not enough: Audio Hijack refuses it (-128 "user canceled").
+    const QString bundle = QFileInfo(launched_app).absoluteFilePath() + "/Contents/MacOS/";
+    QProcess::startDetached("pkill", {"-f", bundle});
+#else
+    launch_proc.terminate();
+    if (!launch_proc.waitForFinished(2000))
+        launch_proc.kill();
+#endif
+    launched_app.clear();
 }
 
 /*! \brief Start the server. */
@@ -133,6 +201,9 @@ void RemoteControl::readSettings(QSettings *settings)
     if (settings->contains("allowed_hosts"))
         setHosts(settings->value("allowed_hosts").toStringList());
 
+    setLaunchApp(settings->value("launch_app_enabled", DEFAULT_LAUNCH_APP_ENABLED).toBool(),
+                 settings->value("launch_app", DEFAULT_LAUNCH_APP_PATH).toString());
+
     settings->endGroup();
 
     RigSyncConfig cfg;
@@ -173,6 +244,16 @@ void RemoteControl::saveSettings(QSettings *settings) const
         settings->setValue("allowed_hosts", rc_allowed_hosts);
     else
         settings->remove("allowed_hosts");
+
+    if (launch_app_enabled != DEFAULT_LAUNCH_APP_ENABLED)
+        settings->setValue("launch_app_enabled", launch_app_enabled);
+    else
+        settings->remove("launch_app_enabled");
+
+    if (launch_app_path != DEFAULT_LAUNCH_APP_PATH)
+        settings->setValue("launch_app", launch_app_path);
+    else
+        settings->remove("launch_app");
 
     settings->endGroup();
 

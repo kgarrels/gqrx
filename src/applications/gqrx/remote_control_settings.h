@@ -52,9 +52,15 @@ public:
     void setRigSyncConfig(const RigSyncConfig &config, bool available, const QString &status);
     RigSyncConfig getRigSyncConfig(void) const;
 
+    /* Application launched with gqrx */
+    void    setLaunchApp(bool enabled, const QString &path);
+    bool    getLaunchAppEnabled(void) const;
+    QString getLaunchAppPath(void) const;
+
 private slots:
     void on_hostAddButton_clicked(void);
     void on_hostDelButton_clicked(void);
+    void on_launchAppBrowseButton_clicked(void);
 
 private:
     Ui::RemoteControlSettings *ui;

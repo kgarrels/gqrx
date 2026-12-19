@@ -165,25 +165,7 @@ int main(int argc, char *argv[])
             w.show();
             w.on_actionDSP_triggered(true); // autostart DSP
 
-            // start node-red for synching with the TRX
-
-            QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-            env.insert("PATH", "/Users/kai/.pixi/bin/:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/Library/Apple/usr/bin"); 
-           
-            QProcess ahProcess;
-            ahProcess.setProcessEnvironment(env);
-            QString program = "open -g -j \"/Applications/Audio Hijack.app\"";
-            qInfo() << "launch " << program;
-            ahProcess.startCommand(program);
-
             return_code = QApplication::exec();
-
-            // "open" returns right away; make sure it is gone before reusing the object
-            ahProcess.terminate();
-            ahProcess.waitForFinished(1000);
-            ahProcess.startCommand("pkill \"Audio Hijack\"");
-            ahProcess.waitForFinished(2000);
-
         }
         else
         {

@@ -360,6 +360,47 @@
     </widget>
    </item>
    <item>
+    <widget class="QGroupBox" name="launchAppGroup">
+     <property name="title">
+      <string>Launch application with gqrx</string>
+     </property>
+     <property name="toolTip">
+      <string>Launch this application when gqrx starts and quit it when gqrx exits</string>
+     </property>
+     <property name="checkable">
+      <bool>true</bool>
+     </property>
+     <property name="checked">
+      <bool>false</bool>
+     </property>
+     <layout class="QHBoxLayout" name="launchAppLayout">
+      <item>
+       <widget class="QLineEdit" name="launchAppEdit">
+        <property name="readOnly">
+         <bool>true</bool>
+        </property>
+        <property name="placeholderText">
+         <string>No application selected</string>
+        </property>
+        <property name="toolTip">
+         <string>Application to launch</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="launchAppBrowseButton">
+        <property name="text">
+         <string>Browse...</string>
+        </property>
+        <property name="toolTip">
+         <string>Select the application to launch</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
     <widget class="Line" name="line">
      <property name="orientation">
       <enum>Qt::Horizontal</enum>

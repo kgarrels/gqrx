@@ -2245,12 +2245,14 @@ void MainWindow::on_actionRemoteConfig_triggered()
     rcs->setPort(remote->getPort());
     rcs->setHosts(remote->getHosts());
     rcs->setRigSyncConfig(remote->rigSyncConfig(), RemoteControl::rigSyncAvailable(), remote->rigSyncStatus());
+    rcs->setLaunchApp(remote->launchAppEnabled(), remote->launchAppPath());
 
     if (rcs->exec() == QDialog::Accepted)
     {
         remote->setPort(rcs->getPort());
         remote->setHosts(rcs->getHosts());
         remote->setRigSyncConfig(rcs->getRigSyncConfig());
+        remote->setLaunchApp(rcs->getLaunchAppEnabled(), rcs->getLaunchAppPath());
     }
 
     delete rcs;
