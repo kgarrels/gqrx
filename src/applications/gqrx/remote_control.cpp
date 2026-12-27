@@ -594,9 +594,9 @@ void RemoteControl::setNewRemoteFreq(qint64 freq)
         // moving filter offset would push it too close to or beyond the edge
         // move it close to the center and adjust hardware freq
         if (rc_filter_offset < 0)
-            rc_filter_offset = -0.7f * bwh_eff;
+            rc_filter_offset = -0.8f * bwh_eff;
         else
-            rc_filter_offset = 0.7f * bwh_eff;
+            rc_filter_offset = 0.8f * bwh_eff;
         emit newFilterOffset(rc_filter_offset);
         emit newFrequency(freq);
     }
