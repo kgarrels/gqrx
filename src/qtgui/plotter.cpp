@@ -1034,17 +1034,28 @@ void CPlotter::wheelEvent(QWheelEvent * event)
     m_CumWheelDelta = 0;
 }
 
+// Moving to a screen with another pixel ratio does not always resize the widget
+bool CPlotter::event(QEvent *event)
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+    if (event->type() == QEvent::DevicePixelRatioChange)
+        resizeEvent(nullptr);
+#endif
+    return QFrame::event(event);
+}
+
 // Called when screen size changes so must recalculate bitmaps
 void CPlotter::resizeEvent(QResizeEvent* )
 {
     if (!size().isValid())
         return;
 
-    m_DPR = devicePixelRatioF();
+    const qreal dpr = devicePixelRatioF();
     QSize s = QSize(size().width(), size().height());
-    if (m_Size != s)
+    if (m_Size != s || m_DPR != dpr)
     {
         m_Size = s;
+        m_DPR = dpr;
 
         // Use scaled system font
         m_Font = QFont();
@@ -1064,6 +1075,8 @@ void CPlotter::resizeEvent(QResizeEvent* )
 
         m_2DPixmap = QPixmap(w, plotHeight);
         m_2DPixmap.fill(QColor::fromRgba(PLOTTER_BGD_COLOR));
+
+        const int wfHeightPrev = m_WaterfallImage.height();
 
         // No waterfall, use null image
         if (wfHeight == 0)
@@ -1105,8 +1118,13 @@ void CPlotter::resizeEvent(QResizeEvent* )
         m_histIIRValid = false;
         // Do not need to invalidate IIR data (just histogram IIR)
 
+        // The time per line depends on the waterfall height, so update it to
+        // keep the selected time span.
+        if (wf_span > 0 && wfHeight > 0 && wfHeight != wfHeightPrev)
+            setWaterfallSpan(wf_span);
+
         // Waterfall accumulator may be the wrong size now, so invalidate.
-        if (msec_per_wfline > 0)
+        else if (msec_per_wfline > 0)
             clearWaterfallBuf();
 
         // Other things that need to scale with DPR

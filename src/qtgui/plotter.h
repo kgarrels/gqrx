@@ -205,6 +205,7 @@ public slots:
 
 protected:
     //re-implemented widget event handlers
+    bool event(QEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
     void resizeEvent(QResizeEvent* event) override;
     void mouseMoveEvent(QMouseEvent * event) override;
