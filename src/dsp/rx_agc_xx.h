@@ -23,83 +23,42 @@
 #ifndef RX_AGC_XX_H
 #define RX_AGC_XX_H
 
-#include <mutex>
-#include <gnuradio/sync_block.h>
-#include <gnuradio/gr_complex.h>
-#include <dsp/agc_impl.h>
+#include "dsp/agc_impl.h"
 
-class rx_agc_cc;
-
-#if GNURADIO_VERSION < 0x030900
-typedef boost::shared_ptr<rx_agc_cc> rx_agc_cc_sptr;
-#else
-typedef std::shared_ptr<rx_agc_cc> rx_agc_cc_sptr;
-#endif
-
-
-/**
- * \brief Return a shared_ptr to a new instance of rx_agc_cc.
- * \param sample_rate The sample rate (default = 96000).
- * \param agc_on      Whether AGC should be ON (default = true).
- * \param threshold   AGC Knee in dB if AGC is active. Range -160 to 0 dB.
- * \param manual_gain Manual gain when AGC is OFF. Range 0 to 100 dB.
- * \param slope       AGC slope factor. Specifies dB reduction in output at
- *                    knee from maximum output level. Range 0 to 10 dB
- * \param decay       AGC decay time in milliseconds. Range 20 to 5000. This
- *                    parameter determines whether AGC is fast, slow or medium.
- * \param use_hang    Whether AGC should "hang" before starting to decay.
+/*! \brief Experimental AGC block for analog voice modes (AM, SSB, CW).
+ *  \ingroup DSP
  *
- * This is effectively the public constructor for a new AGC block.
- * To avoid accidental use of raw pointers, the rx_agc_cc constructor is private.
- * make_rx_agc_cc is the public interface for creating new instances.
+ * This block performs automatic gain control, see CAgc for the parameters.
  */
-rx_agc_cc_sptr make_rx_agc_cc(double sample_rate, bool agc_on, int threshold,
-                              int manual_gain, int slope, int decay,
-                              bool use_hang);
-
-/**
- * \brief Experimental AGC block for analog voice modes (AM, SSB, CW).
- * \ingroup DSP
- *
- * This block performs automatic gain control.
- * To be written...
- */
-class rx_agc_cc : public gr::sync_block
+class rx_agc_cc
 {
-    friend rx_agc_cc_sptr make_rx_agc_cc(double sample_rate, bool agc_on,
-                                         int threshold, int manual_gain,
-                                         int slope, int decay, bool use_hang);
-
-protected:
+public:
     rx_agc_cc(double sample_rate, bool agc_on, int threshold, int manual_gain,
               int slope, int decay, bool use_hang);
 
-public:
-    ~rx_agc_cc();
-
-    int work(int noutput_items,
-             gr_vector_const_void_star &input_items,
-             gr_vector_void_star &output_items);
-
     void set_agc_on(bool agc_on);
-    void set_sample_rate(double sample_rate);
-    void set_threshold(int threshold);
-    void set_manual_gain(int gain);
-    void set_slope(int slope);
-    void set_decay(int decay);
+    void set_threshold(int threshold);      /*!< AGC knee, -160 to 0 dB. */
+    void set_manual_gain(int gain);         /*!< Used if AGC is off, 0 to 100 dB. */
+    void set_slope(int slope);              /*!< Output drop at the knee, 0 to 10 dB. */
+    void set_decay(int decay);              /*!< Decay time, 20 to 5000 ms. */
     void set_use_hang(bool use_hang);
 
-private:
-    CAgc           *d_agc;
-    std::mutex      d_mutex;  /*! Used to lock internal data while processing or setting parameters. */
+    void process(const std::complex<float> *in, size_t n, std::complex<float> *out)
+    {
+        d_agc.ProcessData((int)n, in, out);
+    }
 
-    bool            d_agc_on;        /*! Current AGC status (true/false). */
-    double          d_sample_rate;   /*! Current sample rate. */
-    int             d_threshold;     /*! Current AGC threshold (-160...0 dB). */
-    int             d_manual_gain;   /*! Current gain when AGC is OFF. */
-    int             d_slope;         /*! Current AGC slope (0...10 dB). */
-    int             d_decay;         /*! Current AGC decay (20...5000 ms). */
-    bool            d_use_hang;      /*! Current AGC hang status (true/false). */
+private:
+    void update();
+
+    CAgc    d_agc;
+    double  d_sample_rate;
+    bool    d_agc_on;
+    int     d_threshold;
+    int     d_manual_gain;
+    int     d_slope;
+    int     d_decay;
+    bool    d_use_hang;
 };
 
 #endif /* RX_AGC_XX_H */

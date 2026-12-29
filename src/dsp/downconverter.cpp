@@ -20,92 +20,56 @@
  * the Free Software Foundation, Inc., 51 Franklin Street,
  * Boston, MA 02110-1301, USA.
  */
-#include <math.h>
-#include <gnuradio/filter/firdes.h>
-#include <gnuradio/io_signature.h>
-
-#include "downconverter.h"
+#include "dsp/downconverter.h"
 
 #define LPF_CUTOFF 120e3
 
-downconverter_cc_sptr make_downconverter_cc(unsigned int decim, double center_freq, double samp_rate)
-{
-    return gnuradio::get_initial_sptr(new downconverter_cc(decim, center_freq, samp_rate));
-}
-
 downconverter_cc::downconverter_cc(unsigned int decim, double center_freq, double samp_rate)
-    : gr::hier_block2("downconverter_cc",
-          gr::io_signature::make(1, 1, sizeof(gr_complex)),
-          gr::io_signature::make(1, 1, sizeof(gr_complex))),
-      d_decim(decim),
-      d_center_freq(center_freq),
-      d_samp_rate(samp_rate)
+    : d_center_freq(center_freq),
+      d_phase(1.0f, 0.0f)
 {
-    connect_all();
-    update_proto_taps();
-    update_phase_inc();
-}
-
-downconverter_cc::~downconverter_cc()
-{
-
+    set_decim_and_samp_rate(decim, samp_rate);
 }
 
 void downconverter_cc::set_decim_and_samp_rate(unsigned int decim, double samp_rate)
 {
     d_samp_rate = samp_rate;
     d_decim = decim;
-
-    lock();
-    disconnect_all();
-    connect_all();
-    unlock();
-
-    update_proto_taps();
-    update_phase_inc();
+    d_filt = fir_filter<cf32, cf32, cf32>((int)decim);
+    if (d_decim > 1)
+        d_proto_taps = firdes::low_pass(1.0, d_samp_rate, LPF_CUTOFF,
+                                        d_samp_rate / d_decim - 2 * LPF_CUTOFF,
+                                        firdes::WIN_BLACKMAN_HARRIS);
+    update_taps();
 }
 
 void downconverter_cc::set_center_freq(double center_freq)
 {
     d_center_freq = center_freq;
-    update_phase_inc();
+    update_taps();
 }
 
-void downconverter_cc::connect_all()
+void downconverter_cc::update_taps()
+{
+    double w = 2.0 * M_PI * d_center_freq / d_samp_rate;
+
+    d_phase_inc = cf32(std::polar(1.0, -w * d_decim));
+    if (d_decim > 1)
+        d_filt.set_taps(firdes::shift_taps(d_proto_taps, w));
+}
+
+void downconverter_cc::process(const cf32 *in, size_t n, std::vector<cf32> &out)
 {
     if (d_decim > 1)
     {
-        filt = gr::filter::freq_xlating_fir_filter_ccf::make(d_decim, {1}, 0.0, d_samp_rate);
-        connect(self(), 0, filt, 0);
-        connect(filt, 0, self(), 0);
+        d_filt.process(in, n, out);
+        in = out.data();
+        n = out.size();
     }
     else
     {
-        rot = gr::blocks::rotator_cc::make(0.0);
-        connect(self(), 0, rot, 0);
-        connect(rot, 0, self(), 0);
+        out.resize(n);
     }
-}
-
-void downconverter_cc::update_proto_taps()
-{
-    if (d_decim > 1)
-    {
-        double out_rate = d_samp_rate / d_decim;
-        filt->set_taps(gr::filter::firdes::low_pass(1.0, d_samp_rate, LPF_CUTOFF, out_rate - 2*LPF_CUTOFF,
-#if GNURADIO_VERSION < 0x030900
-            gr::filter::firdes::WIN_BLACKMAN_HARRIS
-#else
-            gr::fft::window::WIN_BLACKMAN_HARRIS
-#endif
-        ));
-    }
-}
-
-void downconverter_cc::update_phase_inc()
-{
-    if (d_decim > 1)
-        filt->set_center_freq(d_center_freq);
-    else
-        rot->set_phase_inc(-2.0 * M_PI * d_center_freq / d_samp_rate);
+    if (n > 0)
+        volk_32fc_s32fc_x2_rotator2_32fc(out.data(), in, &d_phase_inc, &d_phase, n);
 }

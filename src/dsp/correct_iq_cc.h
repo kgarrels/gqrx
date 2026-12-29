@@ -23,81 +23,42 @@
 #ifndef CORRECT_IQ_CC_H
 #define CORRECT_IQ_CC_H
 
-#include <gnuradio/gr_complex.h>
-#include <gnuradio/blocks/complex_to_float.h>
-#include <gnuradio/blocks/float_to_complex.h>
-#include <gnuradio/blocks/sub.h>
-#include <gnuradio/hier_block2.h>
-#include <gnuradio/filter/single_pole_iir_filter_cc.h>
+#include "dsp/core/firdes.h"
 
-class dc_corr_cc;
-class iq_swap_cc;
-
-#if GNURADIO_VERSION < 0x030900
-typedef boost::shared_ptr<dc_corr_cc> dc_corr_cc_sptr;
-typedef boost::shared_ptr<iq_swap_cc> iq_swap_cc_sptr;
-#else
-typedef std::shared_ptr<dc_corr_cc> dc_corr_cc_sptr;
-typedef std::shared_ptr<iq_swap_cc> iq_swap_cc_sptr;
-#endif
-
-/*! \brief Return a shared_ptr to a new instance of dc_corr_cc.
- *  \param sample_rate The sample rate
- *  \param tau The time constant for the filter
- */
-dc_corr_cc_sptr make_dc_corr_cc(double sample_rate, double tau=1.0);
-
-/*! \brief Single pole IIR filter-based DC offset correction block.
+/*! \brief Remove the DC offset by subtracting a slow moving average.
  *  \ingroup DSP
- *
- * This block performs automatic DC offset removal using a single pole IIR
- * filter
  */
-class dc_corr_cc : public gr::hier_block2
+class dc_corr_cc
 {
-    friend dc_corr_cc_sptr make_dc_corr_cc(double sample_rate, double tau);
-
-protected:
-    dc_corr_cc(double sample_rate, double tau);
-
 public:
-    ~dc_corr_cc();
+    dc_corr_cc(double sample_rate, double tau) : d_tau(tau) { set_sample_rate(sample_rate); }
+
     void set_sample_rate(double sample_rate);
-    void set_tau(double tau);
+    void process(cf32 *buf, size_t n);
 
 private:
-    gr::filter::single_pole_iir_filter_cc::sptr d_iir;
-    gr::blocks::sub_cc::sptr                    d_sub;
-
-    double d_sr;     /*!< Sample rate. */
-    double d_tau;    /*!< Time constant. */
-    double d_alpha;  /*!< 1/(1+tau/T). */
+    double d_tau;       /*!< Time constant in seconds. */
+    double d_alpha;     /*!< 1-tap IIR coefficient for one block. */
+    std::complex<double> d_avg;
 };
 
-
-
-/*! \brief Return a shared_ptr to a new instance of iq_swap_cc. */
-iq_swap_cc_sptr make_iq_swap_cc(bool enabled);
-
-/*! \brief Block to swap I and Q channels.
+/*! \brief Blind I/Q gain and phase correction (Moseley and Slump, 2006).
  *  \ingroup DSP
  */
-class iq_swap_cc : public gr::sync_block
+class iq_balance_cc
 {
-    friend iq_swap_cc_sptr make_iq_swap_cc(bool enabled);
-
-protected:
-    iq_swap_cc(bool enabled);
-
 public:
-    ~iq_swap_cc();
-    void set_enabled(bool enabled);
-    int work(int noutput_items,
-             gr_vector_const_void_star& input_items,
-             gr_vector_void_star& output_items);
+    void set_sample_rate(double sample_rate) { d_rate = sample_rate; }
+    void reset();
+    void process(cf32 *buf, size_t n);
 
 private:
-    bool d_enabled;
+    double d_rate = 96000.0;
+    double d_theta1 = 0.0, d_theta2 = 0.0, d_theta3 = 0.0;
+    bool   d_valid = false;
 };
+
+/*! \brief Swap I and Q. */
+void iq_swap(cf32 *buf, size_t n);
 
 #endif /* CORRECT_IQ_CC_H */

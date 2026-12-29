@@ -15,46 +15,31 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#define dout debug && std::cout
 #define lout log && std::cout
 
-#include "decoder_impl.h"
+#include "decoder.h"
 #include "constants.h"
-#include <gnuradio/io_signature.h>
+#include <iostream>
 
 using namespace gr::rds;
 
-decoder::sptr
-decoder::make(bool log, bool debug) {
-  return gnuradio::get_initial_sptr(new decoder_impl(log, debug));
-}
-
-decoder_impl::decoder_impl(bool log, bool debug)
-	: gr::sync_block ("gr_rds_decoder",
-			gr::io_signature::make (1, 1, sizeof(char)),
-			gr::io_signature::make (0, 0, 0)),
+decoder::decoder(group_handler handler, bool log)
+	: handler(std::move(handler)),
 	bit_counter(0),
 	reg(0),
-	log(log),
-	debug(debug)
+	log(log)
 {
-	set_output_multiple(104);  // 1 RDS datagroup = 104 bits
-	message_port_register_out(pmt::mp("out"));
 	enter_no_sync();
 }
 
-decoder_impl::~decoder_impl() {
-}
-
-
 ////////////////////////// HELPER FUNCTIONS /////////////////////////
 
-void decoder_impl::enter_no_sync() {
+void decoder::enter_no_sync() {
 	presync = false;
 	d_state = NO_SYNC;
 }
 
-void decoder_impl::enter_sync(unsigned int sync_block_number) {
+void decoder::enter_sync(unsigned int sync_block_number) {
 	wrong_blocks_counter   = 0;
 	blocks_counter         = 0;
 	block_bit_counter      = 0;
@@ -64,7 +49,7 @@ void decoder_impl::enter_sync(unsigned int sync_block_number) {
 }
 
 /* see Annex B, page 64 of the standard */
-unsigned int decoder_impl::calc_syndrome(unsigned long message,
+unsigned int decoder::calc_syndrome(unsigned long message,
 		unsigned char mlen) {
 	unsigned long reg = 0;
 	unsigned int i;
@@ -82,7 +67,7 @@ unsigned int decoder_impl::calc_syndrome(unsigned long message,
 	return (reg & ((1<<plen)-1));	// select the bottom plen bits of reg
 }
 
-void decoder_impl::decode_group(unsigned int *group) {
+void decoder::decode_group(unsigned int *group) {
 	// raw data bytes, as received from RDS.
 	// 8 info bytes, followed by 4 RDS offset chars: ABCD/ABcD
 	unsigned char bytes[12];
@@ -103,24 +88,11 @@ void decoder_impl::decode_group(unsigned int *group) {
 	bytes[10] = offset_chars[2];
 	bytes[11] = offset_chars[3];
 
-	pmt::pmt_t data(pmt::make_blob(bytes, 12));
-	pmt::pmt_t meta(pmt::PMT_NIL);
-
-	pmt::pmt_t pdu(pmt::cons(meta, data));  // make PDU: (metadata, data) pair
-	message_port_pub(pmt::mp("out"), pdu);
+	handler(bytes);
 }
 
-int decoder_impl::work (int noutput_items,
-		gr_vector_const_void_star &input_items,
-		gr_vector_void_star &output_items)
+void decoder::process(const unsigned char *in, int noutput_items)
 {
-	const bool *in = (const bool *) input_items[0];
-	(void) output_items;
-
-	dout << "RDS data decoder at work: input_items = "
-		<< noutput_items << ", /104 = "
-		<< noutput_items / 104 << std::endl;
-
 	int i=0,j;
 	unsigned long bit_distance, block_distance;
 	unsigned int block_calculated_crc, block_received_crc, checkword,dataword;
@@ -234,5 +206,4 @@ int decoder_impl::work (int noutput_items,
 		i++;
 		bit_counter++;
 	}
-	return noutput_items;
 }

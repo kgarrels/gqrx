@@ -20,33 +20,26 @@
  * the Free Software Foundation, Inc., 51 Franklin Street,
  * Boston, MA 02110-1301, USA.
  */
-#pragma once
+#ifndef FIR_DECIM_H
+#define FIR_DECIM_H
 
-#include <gnuradio/filter/fir_filter_blk.h>
-#include <gnuradio/hier_block2.h>
+#include "dsp/core/fir_filter.h"
 
-class fir_decim_cc;
-
-#if GNURADIO_VERSION < 0x030900
-typedef boost::shared_ptr<fir_decim_cc> fir_decim_cc_sptr;
-#else
-typedef std::shared_ptr<fir_decim_cc> fir_decim_cc_sptr;
-#endif
-fir_decim_cc_sptr make_fir_decim_cc(unsigned int decim);
-
-class fir_decim_cc : public gr::hier_block2
+/*! \brief Input decimator using one or more optimized FIR stages.
+ *  \ingroup DSP
+ *
+ * Throws std::range_error if the decimation is not a power of two up to 512.
+ */
+class fir_decim_cc
 {
-    friend fir_decim_cc_sptr make_fir_decim_cc(unsigned int decim);
-
-//protected:
 public:
-    fir_decim_cc(unsigned int decim);
+    explicit fir_decim_cc(unsigned int decim);
 
-public:
-    ~fir_decim_cc();
+    void process(const cf32 *in, size_t n, std::vector<cf32> &out);
 
 private:
-    gr::filter::fir_filter_ccf::sptr        fir1;
-    gr::filter::fir_filter_ccf::sptr        fir2;
-    gr::filter::fir_filter_ccf::sptr        fir3;
+    std::vector<fir_filter<cf32, float, cf32>> d_stages;
+    std::vector<cf32> d_tmp;
 };
+
+#endif // FIR_DECIM_H

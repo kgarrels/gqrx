@@ -23,67 +23,43 @@
 #ifndef RX_METER_H
 #define RX_METER_H
 
-#include <gnuradio/sync_block.h>
-#include <gnuradio/buffer.h>
-#if GNURADIO_VERSION >= 0x031000
-#include <gnuradio/buffer_reader.h>
-#endif
-#include <chrono>
-#include <mutex>
+#include <cmath>
+#include "dsp/core/buffers.h"
+#include "dsp/core/firdes.h"
 
-
-class rx_meter_c;
-
-#if GNURADIO_VERSION < 0x030900
-typedef boost::shared_ptr<rx_meter_c> rx_meter_c_sptr;
-#else
-typedef std::shared_ptr<rx_meter_c> rx_meter_c_sptr;
-#endif
-
-
-/*! \brief Return a shared_ptr to a new instance of rx_meter_c.
- *
- * This is effectively the public constructor. To avoid accidental use
- * of raw pointers, the rx_meter_c constructor is private.
- * make_rxfilter is the public interface for creating new instances.
- */
-rx_meter_c_sptr make_rx_meter_c(double quad_rate);
-
-
-/*! \brief Block for measuring signal strength (complex input).
+/*! \brief Measure the average signal power over 100 ms.
  *  \ingroup DSP
- *
- * This block can be used to measure the received signal strength.
- * The get_level_db() method returns the average signal power
- * over a 100ms period.
  */
-class rx_meter_c : public gr::sync_block
+class rx_meter_c
 {
-    friend rx_meter_c_sptr make_rx_meter_c(double quad_rate);
-
-protected:
-    rx_meter_c(double quad_rate);
-
 public:
-    ~rx_meter_c();
+    explicit rx_meter_c(double quad_rate) : d_buffer((size_t)(quad_rate * 0.100)) {}
 
-    int work(int noutput_items,
-             gr_vector_const_void_star &input_items,
-             gr_vector_void_star &output_items);
+    void process(const cf32 *in, size_t n) { d_buffer.write(in, n); }
 
     /*! \brief Get the current signal level in dBFS. */
-    float get_level_db();
+    float get_level_db() const;
 
 private:
-    double d_quadrate;
-    unsigned int d_avgsize; /*! Number of samples to average. */
-
-    gr::buffer_sptr d_writer; /*! buffer to accumulate samples. */
-    gr::buffer_reader_sptr d_reader;
-    std::chrono::time_point<std::chrono::steady_clock> d_lasttime;
-
-    std::mutex   d_mutex;  /*! Used to lock FFT output buffer. */
+    latest_buffer<cf32> d_buffer;
 };
 
+/*! \brief Mute the signal while its average power is below a threshold.
+ *  \ingroup DSP
+ */
+class rx_squelch_cc
+{
+public:
+    rx_squelch_cc(double level_db, double alpha) : d_alpha((float)alpha) { set_threshold(level_db); }
+
+    void set_threshold(double level_db) { d_threshold = (float)std::pow(10.0, level_db / 10.0); }
+    void set_alpha(double alpha) { d_alpha = (float)alpha; }
+    void process(cf32 *buf, size_t n);
+
+private:
+    float d_threshold;
+    float d_alpha;
+    float d_power = 0.0f;
+};
 
 #endif /* RX_METER_H */

@@ -24,89 +24,48 @@
 #ifndef STEREO_DEMOD_H
 #define STEREO_DEMOD_H
 
-#include <gnuradio/hier_block2.h>
-#include <gnuradio/analog/pll_refout_cc.h>
-#include <gnuradio/blocks/add_blk.h>
-#include <gnuradio/blocks/complex_to_imag.h>
-#include <gnuradio/blocks/delay.h>
-#include <gnuradio/blocks/multiply.h>
-#include <gnuradio/blocks/multiply_const.h>
-#include <gnuradio/blocks/sub.h>
-#include <gnuradio/filter/firdes.h>
-#include <gnuradio/filter/fir_filter_blk.h>
-#include <vector>
-#include "dsp/fm_deemph.h"
-#include "dsp/lpf.h"
-#include "dsp/resampler_xx.h"
-
-
-class stereo_demod;
-
-#if GNURADIO_VERSION < 0x030900
-typedef boost::shared_ptr<stereo_demod> stereo_demod_sptr;
-#else
-typedef std::shared_ptr<stereo_demod> stereo_demod_sptr;
-#endif
-
-
-/*! \brief Return a shared_ptr to a new instance of stere_demod.
- *  \param quad_rate The input sample rate.
- *  \param audio_rate The audio rate.
- *  \param stereo On/off stereo mode.
- *
- * This is effectively the public constructor. To avoid accidental use
- * of raw pointers, stereo_demod's constructor is private.
- * make_stereo_demod is the public interface for creating new instances.
- */
-stereo_demod_sptr make_stereo_demod(float quad_rate=120e3,
-                                    float audio_rate=48e3,
-                                    bool stereo=true, bool oirt=false);
-
+#include "dsp/core/carrier_pll.h"
+#include "dsp/core/iir_filter.h"
+#include "dsp/core/resampler.h"
 
 /*! \brief FM stereo demodulator.
  *  \ingroup DSP
  *
- * This class implements the stereo demodulator for 87.5...108 MHz band.
- *
+ * Turns the FM multiplex signal into left and right audio, including
+ * de-emphasis. Supports the pilot tone system and OIRT (polar) stereo.
  */
-class stereo_demod : public gr::hier_block2
+class stereo_demod
 {
-    friend stereo_demod_sptr make_stereo_demod(float input_rate,
-                                               float audio_rate,
-                                               bool stereo,
-                                               bool oirt);
-
-protected:
-    stereo_demod(float input_rate, float audio_rate, bool stereo, bool oirt);
-
 public:
-    ~stereo_demod();
+    stereo_demod(float quad_rate, float audio_rate, bool stereo, bool oirt = false);
+
+    void process(const float *in, size_t n, std::vector<float> &left,
+                 std::vector<float> &right);
 
 private:
-    /* GR blocks */
-    gr::filter::fir_filter_fcc::sptr  tone;  /*!< Pilot tone BPF. */
-    gr::blocks::delay::sptr           delay; /*!< Delay to match pilot tone BPF. */
-    gr::analog::pll_refout_cc::sptr   pll;   /*!< Pilot tone PLL. */
-    gr::blocks::multiply_cc::sptr subtone;   /*!< Stereo subtone. */
-    gr::blocks::complex_to_imag::sptr lo;    /*!< Complex tone imag. */
-    gr::blocks::multiply_ff::sptr mixer;     /*!< Balance mixer. */
-    lpf_ff_sptr lpf0;              /*!< Low-pass filter #0. */
-    lpf_ff_sptr lpf1;              /*!< Low-pass filter #1. */
-    resampler_ff_sptr audio_rr0;   /*!< Audio resampler #0. */
-    resampler_ff_sptr audio_rr1;   /*!< Audio resampler #1. */
-    fm_deemph_sptr deemph0;        /*!< FM de-emphasis #0. */
-    fm_deemph_sptr deemph1;        /*!< FM de-emphasis #1. */
-    gr::blocks::add_ff::sptr add;  /*!< Left stereo channel. */
-    gr::blocks::sub_ff::sptr sub;  /*!< Right stereo channel. */
+    /*! Low-pass filter and conversion to the audio rate. */
+    struct audio_filter
+    {
+        audio_filter(double quad_rate, double audio_rate, double cutoff, double gain);
+        void process(const float *in, size_t n, std::vector<float> &out);
 
-    /* other parameters */
-    float d_input_rate;                  /*! Input rate. */
-    float d_audio_rate;                  /*! Audio rate. */
-    bool  d_stereo;                      /*! On/off stereo mode. */
-    bool  d_oirt;
-    std::vector<gr_complex> d_tone_taps; /*! Tone BPF taps. */
-    std::vector<float> d_pll_taps;       /*! Subtone BPF taps. */
+        std::unique_ptr<fir_filter<float, float, float>> lpf;
+        std::unique_ptr<resampler<float>> rr;
+        std::vector<float> tmp;
+    };
+
+    bool d_stereo;
+    bool d_oirt;
+    audio_filter d_sum;
+    audio_filter d_diff;
+    fir_filter<float, cf32, cf32> d_tone;   /*!< Pilot tone filter. */
+    carrier_pll d_pll;
+    history_buffer<float> d_delay;          /*!< Matches the pilot tone filter. */
+    iir1 d_deemph_l;
+    iir1 d_deemph_r;
+
+    std::vector<cf32>  d_pilot;
+    std::vector<float> d_mixed;
 };
-
 
 #endif // STEREO_DEMOD_H

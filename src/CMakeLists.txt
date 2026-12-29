@@ -2,23 +2,31 @@
 # Add the source subdirectories
 add_subdirectory(applications)
 add_subdirectory(dsp)
+add_subdirectory(input)
 add_subdirectory(interfaces)
+add_subdirectory(portaudio)
 add_subdirectory(qtgui)
 add_subdirectory(receivers)
 
-if(${CMAKE_SYSTEM_NAME} MATCHES "Darwin")
-    if(${OSX_AUDIO_BACKEND} MATCHES "Portaudio")
-        add_subdirectory(portaudio)
-    else()
-        add_subdirectory(osxaudio)
-    endif()
-elseif(${CMAKE_SYSTEM_NAME} MATCHES "Linux|FreeBSD")
-    if(${LINUX_AUDIO_BACKEND} MATCHES "Pulseaudio")
-        add_subdirectory(pulseaudio)
-    elseif(${LINUX_AUDIO_BACKEND} MATCHES "Portaudio")
-        add_subdirectory(portaudio)
-    endif()
-elseif(${CMAKE_SYSTEM_NAME} MATCHES "Windows")
+###############################################################################
+# The receiver without the user interface; does not use Qt
+get_property(ENGINE_SOURCE GLOBAL PROPERTY ENGINE_SRCS_LIST)
+add_library(gqrx-engine STATIC ${ENGINE_SOURCE})
+set_target_properties(gqrx-engine PROPERTIES AUTOMOC OFF)
+target_include_directories(gqrx-engine PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${FFTW3F_INCLUDE_DIR}
+    ${PORTAUDIO_INCLUDE_DIR}
+)
+target_link_libraries(gqrx-engine PUBLIC
+    ${FFTW3F_LIBRARY}
+    ${PORTAUDIO_LIBRARY}
+    SoapySDR
+    Threads::Threads
+    Volk::volk
+)
+if(WIN32)
+    target_link_libraries(gqrx-engine PUBLIC ws2_32)
 endif()
 
 ###############################################################################
@@ -68,13 +76,7 @@ endif(WIN32)
 ###############################################################################
 # Build the program
 add_executable(${PROJECT_NAME} ${${PROJECT_NAME}_SOURCE} ${UIS_HDRS} ${RESOURCES_LIST})
-if(Qt6_FOUND)
-    set_property(TARGET ${PROJECT_NAME} PROPERTY CXX_STANDARD 17)
-else()
-    set_property(TARGET ${PROJECT_NAME} PROPERTY CXX_STANDARD 14)
-endif()
-# The pulse libraries are only needed on Linux. On other platforms they will
-# not be found, so having them here is fine.
+target_link_libraries(${PROJECT_NAME} gqrx-engine)
 
 if(Qt6_FOUND)
     target_link_libraries(${PROJECT_NAME}
@@ -95,34 +97,6 @@ endif()
 
 if(RIG_SYNC_FOUND)
     target_link_libraries(${PROJECT_NAME} Qt6::SerialPort)
-endif()
-
-target_link_libraries(${PROJECT_NAME}
-    ${PULSEAUDIO_LIBRARY}
-    ${PULSE-SIMPLE}
-    ${PORTAUDIO_LIBRARIES}
-)
-
-if(NOT Gnuradio_VERSION VERSION_LESS "3.10")
-    target_link_libraries(${PROJECT_NAME}
-        gnuradio::gnuradio-analog
-        gnuradio::gnuradio-blocks
-        gnuradio::gnuradio-digital
-        gnuradio::gnuradio-filter
-        gnuradio::gnuradio-network
-        gnuradio::gnuradio-audio
-        gnuradio::gnuradio-soapy
-        Volk::volk
-    )
-else()
-    target_link_libraries(${PROJECT_NAME}
-        gnuradio::gnuradio-analog
-        gnuradio::gnuradio-blocks
-        gnuradio::gnuradio-digital
-        gnuradio::gnuradio-filter
-        gnuradio::gnuradio-audio
-        Volk::volk
-    )
 endif()
 
 #build a win32 app, not a console app

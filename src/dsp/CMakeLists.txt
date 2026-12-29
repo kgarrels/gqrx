@@ -1,34 +1,34 @@
-
-# Add the source files to SRCS_LIST
-add_source_files(SRCS_LIST
-	afsk1200/cafsk12.cpp
-	afsk1200/cafsk12.h
-	afsk1200/costabf.c
-	afsk1200/filter.h
-	filter/fir_decim.cpp
-	filter/fir_decim.h
-	filter/fir_decim_coef.h
-	rds/api.h
-	rds/constants.h
-	rds/decoder_impl.cc
-	rds/decoder_impl.h
-	rds/decoder.h
-	rds/parser_impl.cc
-	rds/parser_impl.h
-	rds/parser.h
-	rds/tmc_events.h
+#######################################################################################################################
+# Add the source files to ENGINE_SRCS_LIST
+add_source_files(ENGINE_SRCS_LIST
 	agc_impl.cpp
 	agc_impl.h
+	core/buffers.h
+	core/carrier_pll.h
+	core/fft.cpp
+	core/fft.h
+	core/fft_filter.cpp
+	core/fft_filter.h
+	core/fir_filter.h
+	core/firdes.cpp
+	core/firdes.h
+	core/iir_filter.h
+	core/resampler.h
 	correct_iq_cc.cpp
 	correct_iq_cc.h
 	downconverter.cpp
 	downconverter.h
-	fm_deemph.cpp
-	fm_deemph.h
-	lpf.cpp
-	lpf.h
-	resampler_xx.cpp
-	resampler_xx.h
+	filter/fir_decim.cpp
+	filter/fir_decim.h
+	filter/fir_decim_coef.h
+	rds/constants.h
+	rds/decoder.cc
+	rds/decoder.h
+	rds/parser.cc
+	rds/parser.h
+	rds/symbol_sync.cpp
+	rds/symbol_sync.h
+	rds/tmc_events.h
 	rx_agc_xx.cpp
 	rx_agc_xx.h
 	rx_demod_am.cpp
@@ -49,4 +49,12 @@ add_source_files(SRCS_LIST
 	sniffer_f.h
 	stereo_demod.cpp
 	stereo_demod.h
+)
+
+# The AFSK1200 decoder is used by the GUI
+add_source_files(SRCS_LIST
+	afsk1200/cafsk12.cpp
+	afsk1200/cafsk12.h
+	afsk1200/costabf.c
+	afsk1200/filter.h
 )

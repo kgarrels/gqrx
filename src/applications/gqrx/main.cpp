@@ -29,13 +29,7 @@
 #include <QStringList>
 #include <QtGlobal>
 
-#ifdef WITH_PORTAUDIO
 #include <portaudio.h>
-#endif
-#ifdef WITH_PULSEAUDIO
-#include <pulse/error.h>
-#include <pulse/simple.h>
-#endif
 
 #include "mainwindow.h"
 #include "gqrx.h"
@@ -74,14 +68,6 @@ int main(int argc, char *argv[])
         qputenv("CONDA_PREFIX", "/invalid");
     }
 
-    // setup controlport via environment variables
-    // see http://lists.gnu.org/archive/html/discuss-gnuradio/2013-05/msg00270.html
-    // Note: tried using gr::prefs().save() but that doesn't have effect until the next time
-    if (qputenv("GR_CONF_CONTROLPORT_ON", "False"))
-        qDebug() << "Controlport disabled";
-    else
-        qDebug() << "Failed to disable controlport";
-
     QCommandLineParser parser;
     parser.setApplicationDescription("Gqrx software defined radio receiver " VERSION);
     parser.addHelpOption();
@@ -104,7 +90,6 @@ int main(int argc, char *argv[])
     }
 
     // check whether audio backend is functional
-#ifdef WITH_PORTAUDIO
     PaError     err = Pa_Initialize();
     if (err != paNoError)
     {
@@ -114,28 +99,7 @@ int main(int argc, char *argv[])
                               QMessageBox::Abort, QMessageBox::NoButton);
         return 1;
     }
-#endif
 
-#ifdef WITH_PULSEAUDIO
-    int         error = 0;
-    pa_simple  *test_sink;
-    pa_sample_spec ss;
-
-    ss.format = PA_SAMPLE_FLOAT32LE;
-    ss.rate = 48000;
-    ss.channels = 2;
-    test_sink =  pa_simple_new(NULL, "Gqrx Test", PA_STREAM_PLAYBACK, NULL,
-                               "Test stream", &ss, NULL, NULL, &error);
-    if (!test_sink)
-    {
-        QString message = QString("Pulseaudio error: %1").arg(pa_strerror(error));
-        qCritical() << message;
-        QMessageBox::critical(0, "Audio Error", message,
-                              QMessageBox::Abort, QMessageBox::NoButton);
-        return 1;
-    }
-    pa_simple_free(test_sink);
-#endif
 
 
     if (parser.isSet("conf"))
@@ -183,9 +147,7 @@ int main(int argc, char *argv[])
                          QMessageBox::Close);
     }
 
-#ifdef WITH_PORTAUDIO
     Pa_Terminate();
-#endif
 
     return return_code;
 }

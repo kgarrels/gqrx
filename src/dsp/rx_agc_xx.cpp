@@ -20,175 +20,63 @@
  * the Free Software Foundation, Inc., 51 Franklin Street,
  * Boston, MA 02110-1301, USA.
  */
-#include <math.h>
-#include <gnuradio/io_signature.h>
-#include <gnuradio/gr_complex.h>
-#include <dsp/rx_agc_xx.h>
+#include "dsp/rx_agc_xx.h"
 
-rx_agc_cc_sptr make_rx_agc_cc(double sample_rate, bool agc_on, int threshold,
-                              int manual_gain, int slope, int decay, bool use_hang)
-{
-    return gnuradio::get_initial_sptr(new rx_agc_cc(sample_rate, agc_on, threshold,
-                                                    manual_gain, slope, decay,
-                                                    use_hang));
-}
-
-/**
- * \brief Create receiver AGC object.
- *
- * Use make_rx_agc_cc() instead.
- */
 rx_agc_cc::rx_agc_cc(double sample_rate, bool agc_on, int threshold,
                      int manual_gain, int slope, int decay, bool use_hang)
-    : gr::sync_block ("rx_agc_cc",
-          gr::io_signature::make(1, 1, sizeof(gr_complex)),
-          gr::io_signature::make(1, 1, sizeof(gr_complex))),
+    : d_sample_rate(sample_rate),
       d_agc_on(agc_on),
-      d_sample_rate(sample_rate),
       d_threshold(threshold),
       d_manual_gain(manual_gain),
       d_slope(slope),
       d_decay(decay),
       d_use_hang(use_hang)
 {
-    d_agc = new CAgc();
-    d_agc->SetParameters(d_agc_on, d_use_hang, d_threshold, d_manual_gain,
-                         d_slope, d_decay, d_sample_rate);
+    update();
 }
 
-rx_agc_cc::~rx_agc_cc()
+void rx_agc_cc::update()
 {
-    delete d_agc;
+    d_agc.SetParameters(d_agc_on, d_use_hang, d_threshold, d_manual_gain,
+                        d_slope, d_decay, (float)d_sample_rate);
 }
 
-/**
- * \brief Receiver AGC work method.
- * \param mooutput_items
- * \param input_items
- * \param output_items
- */
-int rx_agc_cc::work(int noutput_items,
-                    gr_vector_const_void_star &input_items,
-                    gr_vector_void_star &output_items)
-{
-    const gr_complex *in = (const gr_complex *) input_items[0];
-    gr_complex *out = (gr_complex *) output_items[0];
-
-    std::lock_guard<std::mutex> lock(d_mutex);
-    d_agc->ProcessData(noutput_items, in, out);
-
-    return noutput_items;
-}
-
-/**
- * \brief Enable or disable AGC.
- * \param agc_on Whether AGC should be endabled.
- *
- * When AGC is disabled a fixed gain is used.
- *
- * \sa set_manual_gain()
- */
 void rx_agc_cc::set_agc_on(bool agc_on)
 {
-    if (agc_on != d_agc_on) {
-        std::lock_guard<std::mutex> lock(d_mutex);
-        d_agc_on = agc_on;
-        d_agc->SetParameters(d_agc_on, d_use_hang, d_threshold, d_manual_gain,
-                             d_slope, d_decay, d_sample_rate);
-    }
+    d_agc_on = agc_on;
+    update();
 }
 
-/**
- * \brief Set AGC sample rate.
- * \param sample_rate The sample rate.
- *
- * The AGC uses knowledge about the sample rate to calculate various delays and
- * time constants.
- */
-void rx_agc_cc::set_sample_rate(double sample_rate)
-{
-    if (sample_rate != d_sample_rate) {
-        std::lock_guard<std::mutex> lock(d_mutex);
-        d_sample_rate = sample_rate;
-        d_agc->SetParameters(d_agc_on, d_use_hang, d_threshold, d_manual_gain,
-                             d_slope, d_decay, d_sample_rate);
-    }
-}
-
-/**
- * \brief Set new AGC threshold.
- * \param threshold The new threshold between -160 and 0dB.
- *
- * The threshold specifies AGC "knee" in dB when the AGC is active.
- */
 void rx_agc_cc::set_threshold(int threshold)
 {
-    if ((threshold != d_threshold) && (threshold >= -160) && (threshold <= 0)) {
-        std::lock_guard<std::mutex> lock(d_mutex);
+    if (threshold >= -160 && threshold <= 0)
         d_threshold = threshold;
-        d_agc->SetParameters(d_agc_on, d_use_hang, d_threshold, d_manual_gain,
-                             d_slope, d_decay, d_sample_rate);
-    }
+    update();
 }
 
-/**
- * \brief Set new manual gain.
- * \param gain The new manual gain between 0 and 100dB.
- *
- * The manual gain is used when AGC is switched off.
- *
- * \sa set_agc_on()
- */
 void rx_agc_cc::set_manual_gain(int gain)
 {
-    if ((gain != d_manual_gain) && (gain >= 0) && (gain <= 100)) {
-        std::lock_guard<std::mutex> lock(d_mutex);
+    if (gain >= 0 && gain <= 100)
         d_manual_gain = gain;
-        d_agc->SetParameters(d_agc_on, d_use_hang, d_threshold, d_manual_gain,
-                             d_slope, d_decay, d_sample_rate);
-    }
+    update();
 }
 
-/**
- * \brief Set AGC slope factor.
- * \param slope The new slope factor between 0 and 10dB.
- *
- * The slope factor specifies dB reduction in output at knee from maximum output level
- */
 void rx_agc_cc::set_slope(int slope)
 {
-    if ((slope != d_slope) && (slope >= 0) && (slope <= 10)) {
-        std::lock_guard<std::mutex> lock(d_mutex);
+    if (slope >= 0 && slope <= 10)
         d_slope = slope;
-        d_agc->SetParameters(d_agc_on, d_use_hang, d_threshold, d_manual_gain,
-                             d_slope, d_decay, d_sample_rate);
-    }
+    update();
 }
 
-/**
- * \brief Set AGC decay time.
- * \param decay The new AGC decay time between 20 to 5000 ms.
- */
 void rx_agc_cc::set_decay(int decay)
 {
-    if ((decay != d_decay) && (decay >= 20) && (decay <= 5000)) {
-        std::lock_guard<std::mutex> lock(d_mutex);
+    if (decay >= 20 && decay <= 5000)
         d_decay = decay;
-        d_agc->SetParameters(d_agc_on, d_use_hang, d_threshold, d_manual_gain,
-                             d_slope, d_decay, d_sample_rate);
-    }
+    update();
 }
 
-/**
- * \brief Enable/disable AGC hang.
- * \param use_hang Whether to use hang or not.
- */
 void rx_agc_cc::set_use_hang(bool use_hang)
 {
-    if (use_hang != d_use_hang) {
-        std::lock_guard<std::mutex> lock(d_mutex);
-        d_use_hang = use_hang;
-        d_agc->SetParameters(d_agc_on, d_use_hang, d_threshold, d_manual_gain,
-                             d_slope, d_decay, d_sample_rate);
-    }
+    d_use_hang = use_hang;
+    update();
 }

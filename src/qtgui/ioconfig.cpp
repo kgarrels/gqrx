@@ -33,14 +33,7 @@
 #include <QVariant>
 
 #include <SoapySDR/Device.hpp>
-
-#ifdef WITH_PULSEAUDIO
-#include "pulseaudio/pa_device_list.h"
-#elif WITH_PORTAUDIO
 #include "portaudio/device_list.h"
-#elif defined(Q_OS_DARWIN)
-#include "osxaudio/device_list.h"
-#endif
 
 #include "qtgui/ioconfig.h"
 #include "ui_ioconfig.h"
@@ -104,44 +97,7 @@ void CIoConfig::getDeviceList(std::map<QString, QVariant> &devList)
     QString         devstr;
     QString         devlabel;
 
-    // automatic discovery of FCD does not work on Mac
-    // so we do it ourselves
-#if defined(Q_OS_DARWIN)
-#ifdef WITH_PORTAUDIO
-    portaudio_device_list       devices;
-    vector<portaudio_device>    inDevList = devices.get_input_devices();
-#else
-    osxaudio_device_list        devices;
-    vector<osxaudio_device>     inDevList = devices.get_input_devices();
-#endif
-    string this_dev;
-    for (auto &device : inDevList)
-    {
-        this_dev = device.get_name();
-        if (this_dev.find("FUNcube Dongle V1.0") != string::npos)
-        {
-            devstr = "fcd,type=1,device='FUNcube Dongle V1.0'";
-            devList.insert(std::pair<QString, QVariant>(QString("FUNcube Dongle V1.0"), QVariant(devstr)));
-        }
-        else if (this_dev.find("FUNcube Dongle V1_0") != string::npos)      // since OS X 10.11.4
-        {
-            devstr = "fcd,type=1,device='FUNcube Dongle V1_0'";
-            devList.insert(std::pair<QString, QVariant>(QString("FUNcube Dongle V1_0"), QVariant(devstr)));
-        }
-        else if (this_dev.find("FUNcube Dongle V2.0") != string::npos)
-        {
-            devstr = "fcd,type=2,device='FUNcube Dongle V2.0'";
-            devList.insert(std::pair<QString, QVariant>(QString("FUNcube Dongle V2.0"), QVariant(devstr)));
-        }
-        else if (this_dev.find("FUNcube Dongle V2_0") != string::npos)      // since OS X 10.11.4
-        {
-            devstr = "fcd,type=2,device='FUNcube Dongle V2_0'";
-            devList.insert(std::pair<QString, QVariant>(QString("FUNcube Dongle V2_0"), QVariant(devstr)));
-        }
-    }
-#endif
-
-    // Get list of input devices discovered by gr-soapy and store them in
+    // Get list of input devices discovered by SoapySDR and store them in
     // the device list together with the device descriptor strings
     std::vector<SoapySDR::Kwargs> devs = SoapySDR::Device::enumerate();
 
@@ -182,19 +138,11 @@ void CIoConfig::saveConfig()
 
     idx = ui->outDevCombo->currentIndex();
 
-#if defined(WITH_PULSEAUDIO) || defined(WITH_PORTAUDIO) || defined(Q_OS_DARWIN)
     if (idx > 0)
     {
           qDebug() << "Output device" << idx << ":" << QString(outDevList[idx-1].get_name().c_str());
           m_settings->setValue("output/device", QString(outDevList[idx-1].get_name().c_str()));
     }
-#else
-    if (idx > 0 || ui->outDevCombo->currentText() != "Default")
-    {
-        qDebug() << "Output device:" << ui->outDevCombo->currentText();
-        m_settings->setValue("output/device", ui->outDevCombo->currentText());
-    }
-#endif
     else
     {
         m_settings->remove("output/device");
@@ -816,23 +764,6 @@ void CIoConfig::updateOutDev()
     ui->outDevCombo->addItem("Default");
 
     // get list of audio output devices
-#ifdef WITH_PULSEAUDIO
-   pa_device_list devices;
-   outDevList = devices.get_output_devices();
-
-   qDebug() << __FUNCTION__ << ": Available output devices:";
-   for (size_t i = 0; i < outDevList.size(); i++)
-   {
-       qDebug() << "   " << i << ":" << QString(outDevList[i].get_description().c_str());
-       //qDebug() << "     " << QString(outDevList[i].get_name().c_str());
-       ui->outDevCombo->addItem(QString(outDevList[i].get_description().c_str()));
-
-       // note that item #i in devlist will be item #(i+1)
-       // in combo box due to "default"
-       if (outdev == QString(outDevList[i].get_name().c_str()))
-           ui->outDevCombo->setCurrentIndex(i+1);
-   }
-#elif WITH_PORTAUDIO
    portaudio_device_list   devices;
 
    outDevList = devices.get_output_devices();
@@ -847,27 +778,6 @@ void CIoConfig::updateOutDev()
    }
    //ui->outDevCombo->setEditable(true);
 
-#elif defined(Q_OS_DARWIN)
-   osxaudio_device_list devices;
-   outDevList = devices.get_output_devices();
-
-   qDebug() << __FUNCTION__ << ": Available output devices:";
-   for (size_t i = 0; i < outDevList.size(); i++)
-   {
-       qDebug() << "   " << i << ":" << QString(outDevList[i].get_name().c_str());
-       ui->outDevCombo->addItem(QString(outDevList[i].get_name().c_str()));
-
-       // note that item #i in devlist will be item #(i+1)
-       // in combo box due to "default"
-       if (outdev == QString(outDevList[i].get_name().c_str()))
-           ui->outDevCombo->setCurrentIndex(i+1);
-   }
-
-#else
-   ui->outDevCombo->addItem(m_settings->value("output/device", "Default").toString(),
-                            m_settings->value("output/device", "Default").toString());
-   ui->outDevCombo->setEditable(true);
-#endif // WITH_PULSEAUDIO
 }
 
 /**

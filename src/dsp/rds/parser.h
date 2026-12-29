@@ -17,27 +17,78 @@
 #ifndef INCLUDED_RDS_PARSER_H
 #define INCLUDED_RDS_PARSER_H
 
-#include "dsp/rds/api.h"
-#include <gnuradio/block.h>
+#include <functional>
+#include <string>
+#include <vector>
 
 namespace gr {
 namespace rds {
 
-class RDS_API parser : virtual public gr::block
+/** Extracts station information from RDS groups. */
+class parser
 {
 public:
-#if GNURADIO_VERSION < 0x030900
-	typedef boost::shared_ptr<parser> sptr;
-#else
-	typedef std::shared_ptr<parser> sptr;
-#endif
-	static sptr make(bool log, bool debug, unsigned char pty_locale);
+	/** Called with the message type, see parser.cc, and its text. */
+	typedef std::function<void(long, const std::string &)> message_handler;
 
-	virtual void reset() = 0;
+	explicit parser(message_handler handler, bool log = false,
+			bool debug = false, unsigned char pty_locale = 0);
+
+	void reset();
+	/** Parse 8 data bytes followed by 4 offset characters. */
+	void parse(const unsigned char *bytes);
+
+private:
+	void send_message(long, std::string);
+	void decode_af_pairs();
+	int decode_af(unsigned int af_code, bool lf_mf);
+	void decode_optional_content(int, unsigned long int *);
+
+	void decode_type0( unsigned int* group, bool B);
+	void decode_type1( unsigned int* group, bool B);
+	void decode_type2( unsigned int* group, bool B);
+	void decode_type3( unsigned int* group, bool B);
+	void decode_type4( unsigned int* group, bool B);
+	void decode_type5( unsigned int* group, bool B);
+	void decode_type6( unsigned int* group, bool B);
+	void decode_type7( unsigned int* group, bool B);
+	void decode_type8( unsigned int* group, bool B);
+	void decode_type9( unsigned int* group, bool B);
+	void decode_type10(unsigned int* group, bool B);
+	void decode_type11(unsigned int* group, bool B);
+	void decode_type12(unsigned int* group, bool B);
+	void decode_type13(unsigned int* group, bool B);
+	void decode_type14(unsigned int* group, bool B);
+	void decode_type15(unsigned int* group, bool B);
+
+	message_handler handler;
+	unsigned int   program_identification;
+	unsigned char  program_type;
+	unsigned char  pi_country_identification;
+	unsigned char  pi_area_coverage;
+	unsigned char  pi_program_reference_number;
+	char           radiotext[64];
+	unsigned int   radiotext_segment_flags;
+	char           program_service_name[8];
+	unsigned int   program_service_name_segment_flags;
+	bool           radiotext_AB_flag;
+	std::vector<unsigned int> af_pairs;
+	bool           traffic_program;
+	bool           traffic_announcement;
+	bool           music_speech;
+	bool           mono_stereo;
+	bool           artificial_head;
+	bool           compressed;
+	bool           dynamic_pty;
+	bool           log;
+	bool           debug;
+	unsigned char  pty_locale;
+	unsigned long int free_format[4];
+	int no_groups;
+	char ps_on[8];
 };
 
-} // namespace rds
-} // namespace gr
+} /* namespace rds */
+} /* namespace gr */
 
 #endif /* INCLUDED_RDS_PARSER_H */
-

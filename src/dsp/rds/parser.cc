@@ -18,27 +18,21 @@
 #define dout debug && std::cout
 #define lout log && std::cout
 
-#include "parser_impl.h"
+#include "parser.h"
 #include "constants.h"
 #include "tmc_events.h"
-#include <gnuradio/io_signature.h>
 #include <math.h>
 #include <algorithm>
 #include <cstring>
+#include <climits>
 #include <iomanip>
-#include <limits>
+#include <iostream>
+#include <sstream>
 
 using namespace gr::rds;
 
-parser::sptr
-parser::make(bool log, bool debug, unsigned char pty_locale) {
-	return gnuradio::get_initial_sptr(new parser_impl(log, debug, pty_locale));
-}
-
-parser_impl::parser_impl(bool log, bool debug, unsigned char pty_locale)
-	: gr::block ("gr_rds_parser",
-			gr::io_signature::make (0, 0, 0),
-			gr::io_signature::make (0, 0, 0)),
+parser::parser(message_handler handler, bool log, bool debug, unsigned char pty_locale)
+	: handler(std::move(handler)),
 	log(log),
 	debug(debug),
 	pty_locale(pty_locale),
@@ -46,18 +40,10 @@ parser_impl::parser_impl(bool log, bool debug, unsigned char pty_locale)
 	no_groups(0),
 	ps_on{' ',' ',' ',' ',' ',' ',' ',' '}
 {
-	message_port_register_in(pmt::mp("in"));
-	set_msg_handler(pmt::mp("in"), [this](pmt::pmt_t msg) { this->parse(msg); });
-	message_port_register_out(pmt::mp("out"));
 	reset();
 }
 
-parser_impl::~parser_impl() {
-}
-
-void parser_impl::reset() {
-	gr::thread::scoped_lock lock(d_mutex);
-
+void parser::reset() {
 	radiotext_segment_flags            = 0;
 	program_service_name_segment_flags = 0;
 	af_pairs.clear();
@@ -84,14 +70,12 @@ void parser_impl::reset() {
  * type 4 = RadioText
  * type 5 = ClockTime
  * type 6 = Alternative Frequencies */
-void parser_impl::send_message(long msgtype, std::string msgtext) {
-	pmt::pmt_t msg  = pmt::mp(msgtext);
-	pmt::pmt_t type = pmt::from_long(msgtype);
-	message_port_pub(pmt::mp("out"), pmt::make_tuple(type, msg));
+void parser::send_message(long msgtype, std::string msgtext) {
+	handler(msgtype, msgtext);
 }
 
 /* BASIC TUNING: see page 21 of the standard */
-void parser_impl::decode_type0(unsigned int *group, bool B) {
+void parser::decode_type0(unsigned int *group, bool B) {
 	char flagstring[8]     = "0000000";
 
 	traffic_program        = (group[1] >> 10) & 0x01;       // "TP"
@@ -168,7 +152,7 @@ void parser_impl::decode_type0(unsigned int *group, bool B) {
 	send_message(3, flagstring);
 }
 
-void parser_impl::decode_af_pairs() {
+void parser::decode_af_pairs() {
 	// Search for the first row, which indicates the number of frequencies
 	int first_row = -1;
 	int number_of_freqs = -1;
@@ -272,7 +256,7 @@ void parser_impl::decode_af_pairs() {
 
 }
 
-int parser_impl::decode_af(unsigned int af_code, bool lf_mf) {
+int parser::decode_af(unsigned int af_code, bool lf_mf) {
 	if (lf_mf) {
 		if ((af_code >= 1) && (af_code <= 15)) {
 			return 153 + (af_code - 1) * 9; // LF (153-279kHz)
@@ -288,7 +272,7 @@ int parser_impl::decode_af(unsigned int af_code, bool lf_mf) {
 	return -1; // Invalid input
 }
 
-void parser_impl::decode_type1(unsigned int *group, bool B){
+void parser::decode_type1(unsigned int *group, bool B){
 	int ecc    = 0;
 	int paging = 0;
 	char country_code           = (group[0] >> 12) & 0x0f;
@@ -343,7 +327,7 @@ void parser_impl::decode_type1(unsigned int *group, bool B){
 	}
 }
 
-void parser_impl::decode_type2(unsigned int *group, bool B){
+void parser::decode_type2(unsigned int *group, bool B){
 	unsigned char text_segment_address_code = group[1] & 0x0f;
 
 	// when the A/B flag is toggled, flush your current radiotext
@@ -392,7 +376,7 @@ void parser_impl::decode_type2(unsigned int *group, bool B){
 	}
 }
 
-void parser_impl::decode_type3(unsigned int *group, bool B){
+void parser::decode_type3(unsigned int *group, bool B){
 	if(B) {
 		dout << "type 3B not implemented yet" << std::endl;
 		return;
@@ -435,7 +419,7 @@ void parser_impl::decode_type3(unsigned int *group, bool B){
 	lout << "message: " << message << " - aid: " << aid << std::endl;;
 }
 
-void parser_impl::decode_type4(unsigned int *group, bool B){
+void parser::decode_type4(unsigned int *group, bool B){
 	if(B) {
 		dout << "type 4B not implemented yet" << std::endl;
 		return;
@@ -471,25 +455,25 @@ void parser_impl::decode_type4(unsigned int *group, bool B){
 	send_message(5,time.str());
 }
 
-void parser_impl::decode_type5(unsigned int *group, bool B){
+void parser::decode_type5(unsigned int *group, bool B){
 	(void) group;
 	(void) B;
 	dout << "type 5 not implemented yet" << std::endl;
 }
 
-void parser_impl::decode_type6(unsigned int *group, bool B){
+void parser::decode_type6(unsigned int *group, bool B){
 	(void) group;
 	(void) B;
 	dout << "type 6 not implemented yet" << std::endl;
 }
 
-void parser_impl::decode_type7(unsigned int *group, bool B){
+void parser::decode_type7(unsigned int *group, bool B){
 	(void) group;
 	(void) B;
 	dout << "type 7 not implemented yet" << std::endl;
 }
 
-void parser_impl::decode_type8(unsigned int *group, bool B){
+void parser::decode_type8(unsigned int *group, bool B){
 	if(B) {
 		dout << "type 8B not implemented yet" << std::endl;
 		return;
@@ -547,7 +531,7 @@ void parser_impl::decode_type8(unsigned int *group, bool B){
 	}
 }
 
-void parser_impl::decode_optional_content(int no_groups, unsigned long int *free_format){
+void parser::decode_optional_content(int no_groups, unsigned long int *free_format){
 	int label          = 0;
 	int content        = 0;
 	int content_length = 0;
@@ -567,37 +551,37 @@ void parser_impl::decode_optional_content(int no_groups, unsigned long int *free
 	}
 }
 
-void parser_impl::decode_type9(unsigned int *group, bool B){
+void parser::decode_type9(unsigned int *group, bool B){
 	(void) group;
 	(void) B;
 	dout << "type 9 not implemented yet" << std::endl;
 }
 
-void parser_impl::decode_type10(unsigned int *group, bool B){
+void parser::decode_type10(unsigned int *group, bool B){
 	(void) group;
 	(void) B;
 	dout << "type 10 not implemented yet" << std::endl;
 }
 
-void parser_impl::decode_type11(unsigned int *group, bool B){
+void parser::decode_type11(unsigned int *group, bool B){
 	(void) group;
 	(void) B;
 	dout << "type 11 not implemented yet" << std::endl;
 }
 
-void parser_impl::decode_type12(unsigned int *group, bool B){
+void parser::decode_type12(unsigned int *group, bool B){
 	(void) group;
 	(void) B;
 	dout << "type 12 not implemented yet" << std::endl;
 }
 
-void parser_impl::decode_type13(unsigned int *group, bool B){
+void parser::decode_type13(unsigned int *group, bool B){
 	(void) group;
 	(void) B;
 	dout << "type 13 not implemented yet" << std::endl;
 }
 
-void parser_impl::decode_type14(unsigned int *group, bool B){
+void parser::decode_type14(unsigned int *group, bool B){
 
 	bool tp_on               = (group[1] >> 4) & 0x01;
 	char variant_code        = group[1] & 0x0f;
@@ -671,32 +655,13 @@ void parser_impl::decode_type14(unsigned int *group, bool B){
 	lout << std::endl;
 }
 
-void parser_impl::decode_type15(unsigned int *group, bool B){
+void parser::decode_type15(unsigned int *group, bool B){
 	(void) group;
 	(void) B;
 	dout << "type 15 not implemented yet" << std::endl;
 }
 
-void parser_impl::parse(pmt::pmt_t pdu) {
-	if(!pmt::is_pair(pdu)) {
-		dout << "wrong input message (not a PDU)" << std::endl;
-		return;
-	}
-
-	//pmt::pmt_t meta = pmt::car(pdu);  // meta is currently not in use
-	pmt::pmt_t vec = pmt::cdr(pdu);
-
-	if(!pmt::is_blob(vec)) {
-		dout << "input PDU message has wrong type (not u8)" << std::endl;
-		return;
-	}
-	if(pmt::blob_length(vec) != 12) {  // 8 data + 4 offset chars (ABCD)
-		dout << "input PDU message has wrong size ("
-			<< pmt::blob_length(vec) << ")" << std::endl;
-		return;
-	}
-
-	unsigned char *bytes = (unsigned char *)pmt::blob_data(vec);
+void parser::parse(const unsigned char *bytes) {
 	unsigned int group[4];
 	group[0] = bytes[1] | (((unsigned int)(bytes[0])) << 8U);
 	group[1] = bytes[3] | (((unsigned int)(bytes[2])) << 8U);

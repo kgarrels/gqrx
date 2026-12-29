@@ -20,125 +20,71 @@
  * the Free Software Foundation, Inc., 51 Franklin Street,
  * Boston, MA 02110-1301, USA.
  */
-#include <QMessageBox>
-#include <QFileDialog>
-#include <cmath>
-#include <gnuradio/io_signature.h>
-#include <gnuradio/filter/firdes.h>
-#include <gnuradio/digital/constellation_receiver_cb.h>
-#include <gnuradio/digital/timing_error_detector_type.h>
-#include <iostream>
-#include <stdio.h>
-#include <stdarg.h>
+#include <stdexcept>
 #include "dsp/rx_rds.h"
 
-static const int MIN_IN = 1;  /* Minimum number of input streams. */
-static const int MAX_IN = 1;  /* Maximum number of input streams. */
-static const int MIN_OUT = 1; /* Minimum number of output streams. */
-static const int MAX_OUT = 1; /* Maximum number of output streams. */
+#define RDS_CARRIER 57000.0
+#define RDS_DECIM   10
+#define RDS_RATE    19000.0     // sample rate with RDS_SPS samples per symbol
+#define RDS_SPS     rds_symbol_sync::SAMPLES_PER_SYMBOL
 
-/*
- * Create a new instance of rx_rds and return
- * a shared_ptr. This is effectively the public constructor.
- */
-rx_rds_sptr make_rx_rds(double sample_rate)
+/* Low-pass filter moved to the RDS subcarrier */
+static std::vector<cf32> xlate_taps(double rate)
 {
-    return gnuradio::get_initial_sptr(new rx_rds(sample_rate));
+    return firdes::shift_taps(firdes::low_pass(1.0, rate, 7500, 5000),
+                              2.0 * M_PI * RDS_CARRIER / rate);
 }
 
-rx_rds_store_sptr make_rx_rds_store()
+/* Root raised cosine filter for Manchester coded symbols */
+static std::vector<float> matched_taps()
 {
-    return gnuradio::get_initial_sptr(new rx_rds_store());
+    std::vector<float> rrc = firdes::rrc_full_rolloff(RDS_SPS / 2, 151);
+    std::vector<float> taps(rrc.size() - 8);
+    for (size_t i = 0; i < taps.size(); i++)
+        taps[i] = rrc[i] - rrc[i + 8];
+    return taps;
 }
 
 rx_rds::rx_rds(double sample_rate)
-    : gr::hier_block2 ("rx_rds",
-                      gr::io_signature::make (MIN_IN, MAX_IN, sizeof (float)),
-                      gr::io_signature::make (MIN_OUT, MAX_OUT, sizeof (char))),
-      d_sample_rate(sample_rate)
+    : d_xlate(RDS_DECIM, xlate_taps(sample_rate)),
+      d_phase(1.0f, 0.0f),
+      d_phase_inc(std::polar(1.0, -2.0 * M_PI * RDS_CARRIER / sample_rate * RDS_DECIM)),
+      d_rsmp(RDS_RATE * RDS_DECIM / sample_rate),
+      d_matched(1, matched_taps()),
+      d_parser([this](long type, const std::string &text) {
+          std::lock_guard<std::mutex> lock(d_mutex);
+          d_messages.emplace((int)type, text);
+          // nobody is listening
+          if (d_messages.size() > 1000)
+              d_messages.pop();
+      }),
+      d_decoder([this](const unsigned char *group) { d_parser.parse(group); })
 {
-    if (sample_rate != 240000.0) {
-        throw std::invalid_argument("RDS sample rate not supported");
-    }
-
-    d_fxff_tap = gr::filter::firdes::low_pass(1, d_sample_rate, 7500, 5000);
-    d_fxff = gr::filter::freq_xlating_fir_filter_fcf::make(10, d_fxff_tap, 57000, d_sample_rate);
-
-    int interpolation = 19;
-    int decimation = 24;
-#if GNURADIO_VERSION < 0x030900
-    float rate = (float) interpolation / (float) decimation;
-    d_rsmp_tap = gr::filter::firdes::low_pass(interpolation, interpolation, rate * 0.45f, rate * 0.1f);
-    d_rsmp = gr::filter::rational_resampler_base_ccf::make(interpolation, decimation, d_rsmp_tap);
-#else
-    d_rsmp = gr::filter::rational_resampler_ccf::make(interpolation, decimation);
-#endif
-
-    int n_taps = 151;
-    d_rrcf = gr::filter::firdes::root_raised_cosine(1, 19000, 2375, 1, n_taps);
-
-    gr::digital::constellation_sptr p_c = gr::digital::constellation_bpsk::make()->base();
-
-    d_rrcf_manchester = std::vector<float>(n_taps-8);
-    for (int n = 0; n < n_taps-8; n++) {
-        d_rrcf_manchester[n] = d_rrcf[n] - d_rrcf[n+8];
-    }
-    d_bpf = gr::filter::fir_filter_ccf::make(1, d_rrcf_manchester);
-
-    d_agc = gr::analog::agc_cc::make(2e-3, 0.585, 53);
-
-    d_sync = gr::digital::symbol_sync_cc::make(gr::digital::TED_ZERO_CROSSING, 16, 0.01, 1, 1, 0.1, 1, p_c);
-
-    d_mpsk = gr::digital::constellation_receiver_cb::make(p_c, 2*M_PI/100.0, -0.002, 0.002);
-
-    d_ddbb = gr::digital::diff_decoder_bb::make(2);
-
-    /* connect filter */
-    connect(self(), 0, d_fxff, 0);
-    connect(d_fxff, 0, d_rsmp, 0);
-    connect(d_rsmp, 0, d_bpf, 0);
-    connect(d_bpf, 0, d_agc, 0);
-    connect(d_agc, 0, d_sync, 0);
-    connect(d_sync, 0, d_mpsk, 0);
-    connect(d_mpsk, 0, d_ddbb, 0);
-    connect(d_ddbb, 0, self(), 0);
 }
 
-rx_rds::~rx_rds ()
+void rx_rds::process(const float *in, size_t n)
 {
-
+    d_xlate.process(in, n, d_base);
+    if (d_base.empty())
+        return;
+    volk_32fc_s32fc_x2_rotator2_32fc(d_base.data(), d_base.data(), &d_phase_inc,
+                                     &d_phase, d_base.size());
+    d_rsmp.process(d_base.data(), d_base.size(), d_resampled);
+    d_matched.process(d_resampled.data(), d_resampled.size(), d_filtered);
+    d_sync.process(d_filtered.data(), d_filtered.size(), d_bits);
+    d_decoder.process(d_bits.data(), (int)d_bits.size());
 }
 
-rx_rds_store::rx_rds_store() : gr::block ("rx_rds_store",
-                                gr::io_signature::make (0, 0, 0),
-                                gr::io_signature::make (0, 0, 0))
-{
-        message_port_register_in(pmt::mp("store"));
-        set_msg_handler(pmt::mp("store"), std::bind(&rx_rds_store::store, this, std::placeholders::_1));
-}
-
-rx_rds_store::~rx_rds_store ()
-{
-
-}
-
-void rx_rds_store::store(pmt::pmt_t msg)
-{
-    std::lock_guard<std::mutex> lock(d_mutex);
-    d_messages.push(msg);
-
-}
-
-void rx_rds_store::get_message(std::string &out, int &type)
+void rx_rds::get_message(std::string &out, int &type)
 {
     std::lock_guard<std::mutex> lock(d_mutex);
 
-    if (d_messages.size()>0) {
-        pmt::pmt_t msg=d_messages.front();
-        type=pmt::to_long(pmt::tuple_ref(msg,0));
-        out=pmt::symbol_to_string(pmt::tuple_ref(msg,1));
-        d_messages.pop();
-    } else {
-        type=-1;
+    if (d_messages.empty())
+    {
+        type = -1;
+        return;
     }
+    type = d_messages.front().first;
+    out = d_messages.front().second;
+    d_messages.pop();
 }

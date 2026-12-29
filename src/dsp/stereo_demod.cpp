@@ -21,133 +21,94 @@
  * the Free Software Foundation, Inc., 51 Franklin Street,
  * Boston, MA 02110-1301, USA.
  */
-#include <gnuradio/io_signature.h>
-#include <math.h>
-#include <iostream>
-#include <dsp/stereo_demod.h>
+#include "dsp/rx_demod_fm.h"
+#include "dsp/stereo_demod.h"
 
-
-/* Create a new instance of stereo_demod and return a shared_ptr. */
-stereo_demod_sptr make_stereo_demod(float quad_rate, float audio_rate,
-                                    bool stereo, bool oirt)
+stereo_demod::audio_filter::audio_filter(double quad_rate, double audio_rate,
+                                         double cutoff, double gain)
 {
-    return gnuradio::get_initial_sptr(new stereo_demod(quad_rate,
-                                                       audio_rate, stereo, oirt));
-}
+    double decim = std::round(quad_rate / audio_rate);
+    std::vector<float> taps = firdes::low_pass(gain, quad_rate, cutoff, 2e3);
 
-
-static const int MIN_IN  = 1; /* Minimum number of input streams. */
-static const int MAX_IN  = 1; /* Maximum number of input streams. */
-static const int MIN_OUT = 2; /* Minimum number of output streams. */
-static const int MAX_OUT = 2; /* Maximum number of output streams. */
-
-/*! \brief Create stereo demodulator object.
- *
- * Use make_stereo_demod() instead.
- */
-stereo_demod::stereo_demod(float input_rate, float audio_rate, bool stereo, bool oirt)
-    : gr::hier_block2("stereo_demod",
-                     gr::io_signature::make (MIN_IN,  MAX_IN,  sizeof (float)),
-                     gr::io_signature::make (MIN_OUT, MAX_OUT, sizeof (float))),
-    d_input_rate(input_rate),
-    d_audio_rate(audio_rate),
-    d_stereo(stereo),
-    d_oirt(oirt)
-{
-  double cutof_freq = d_oirt ? 15e3 : 17e3;
-  lpf0 = make_lpf_ff((double)d_input_rate, cutof_freq, 2e3); // FIXME
-  audio_rr0 = make_resampler_ff(d_audio_rate/d_input_rate);
-  deemph0 = make_fm_deemph(d_audio_rate, 50.0e-6);
-
-  if (d_stereo)
-  {
-    lpf1 = make_lpf_ff((double)d_input_rate, cutof_freq, 2e3, -2.1); // FIXME
-    audio_rr1 = make_resampler_ff(d_audio_rate/d_input_rate);
-    deemph1 = make_fm_deemph(d_audio_rate, 50.0e-6);
-
-    if (!d_oirt)
+    if (decim * audio_rate == quad_rate)
     {
-        d_tone_taps = gr::filter::firdes::complex_band_pass(
-                                       1.0,                  // gain,
-                                       (double)d_input_rate, // sampling_freq
-                                       18980.,               // low_cutoff_freq
-                                       19020.,               // high_cutoff_freq
-                                       5000.);               // transition_width
-        pll = gr::analog::pll_refout_cc::make(0.0002,    // loop_bw FIXME
-                                2 * (float)M_PI * 19020 / input_rate,  // max_freq
-                                2 * (float)M_PI * 18980 / input_rate); // min_freq
-        subtone = gr::blocks::multiply_cc::make();
-    } else {
-        d_tone_taps = gr::filter::firdes::complex_band_pass(
-                                       1.0,                  // gain,
-                                       (double)d_input_rate, // sampling_freq
-                                       31200.,               // low_cutoff_freq
-                                       31300.,               // high_cutoff_freq
-                                       5000.);               // transition_width
-        pll = gr::analog::pll_refout_cc::make(0.0002,    // loop_bw FIXME
-                                2 * (float)M_PI * 31200 / input_rate,  // max_freq
-                                2 * (float)M_PI * 31300 / input_rate); // min_freq
+        // the low-pass filter is good enough for decimating directly
+        lpf = std::make_unique<fir_filter<float, float, float>>((int)decim, taps);
     }
-
-    tone = gr::filter::fir_filter_fcc::make(1, d_tone_taps);
-    delay = gr::blocks::delay::make(sizeof(float), (d_tone_taps.size() - 1) / 2);
-
-    lo = gr::blocks::complex_to_imag::make();
-
-    mixer = gr::blocks::multiply_ff::make();
-
-    add = gr::blocks::add_ff::make();
-    sub = gr::blocks::sub_ff::make();
-
-    /* connect block */
-    if (!d_oirt) {
-        connect(self(), 0, tone, 0);
-        connect(self(), 0, delay, 0);
-        connect(tone, 0, pll, 0);
-        connect(pll, 0, subtone, 0);
-        connect(pll, 0, subtone, 1);
-        connect(subtone, 0, lo, 0);
-
-        connect(lo, 0, mixer, 0);
-    } else {
-        connect(self(), 0, tone, 0);
-        connect(self(), 0, delay, 0);
-        connect(tone, 0, pll, 0);
-        connect(pll, 0, lo, 0);
-        connect(lo, 0, mixer, 0);
+    else
+    {
+        lpf = std::make_unique<fir_filter<float, float, float>>(1, taps);
+        rr = std::make_unique<resampler<float>>(audio_rate / quad_rate);
     }
-
-    connect(delay, 0, mixer, 1);
-
-    connect(delay, 0, lpf0, 0);
-    connect(mixer, 0, lpf1, 0);
-
-    connect(lpf0, 0, audio_rr0, 0); // sum
-    connect(lpf1, 0, audio_rr1, 0); // delta
-
-    connect(audio_rr0, 0, add,   0);
-    connect(audio_rr1, 0, add,   1);
-    connect(add,       0, deemph0, 0);
-    connect(deemph0,   0, self(), 0); // left = sum + delta
-
-    connect(audio_rr0, 0, sub,   0);
-    connect(audio_rr1, 0, sub,   1);
-    connect(sub,       0, deemph1, 0);
-    connect(deemph1,   0, self(), 1); // right = sum - delta
-  }
-  else // if (!d_stereo)
-  {
-    /* connect block */
-    connect(self(), 0, lpf0, 0);
-    connect(lpf0,   0, audio_rr0, 0);
-    connect(audio_rr0, 0, deemph0, 0);
-    connect(deemph0, 0, self(), 0);
-    connect(deemph0, 0, self(), 1);
-  }
 }
 
-
-stereo_demod::~stereo_demod()
+void stereo_demod::audio_filter::process(const float *in, size_t n, std::vector<float> &out)
 {
+    if (rr)
+    {
+        lpf->process(in, n, tmp);
+        rr->process(tmp.data(), tmp.size(), out);
+    }
+    else
+    {
+        lpf->process(in, n, out);
+    }
+}
 
+static std::vector<cf32> tone_taps(double rate, bool oirt)
+{
+    return oirt ? firdes::complex_band_pass(1.0, rate, 31200., 31300., 5000.)
+                : firdes::complex_band_pass(1.0, rate, 18980., 19020., 5000.);
+}
+
+stereo_demod::stereo_demod(float quad_rate, float audio_rate, bool stereo, bool oirt)
+    : d_stereo(stereo),
+      d_oirt(oirt),
+      d_sum((double)quad_rate, (double)audio_rate, oirt ? 15e3 : 17e3, 1.0),
+      d_diff((double)quad_rate, (double)audio_rate, oirt ? 15e3 : 17e3, -2.1),
+      d_tone(1, tone_taps((double)quad_rate, oirt)),
+      d_pll(0.0002f, 2 * (float)M_PI * (oirt ? 31200 : 18980) / quad_rate,
+            2 * (float)M_PI * (oirt ? 31300 : 19020) / quad_rate)
+{
+    set_fm_deemph(d_deemph_l, (double)audio_rate, 50.0e-6);
+    set_fm_deemph(d_deemph_r, (double)audio_rate, 50.0e-6);
+    d_delay.pad((tone_taps((double)quad_rate, oirt).size() - 1) / 2);
+}
+
+void stereo_demod::process(const float *in, size_t n, std::vector<float> &left,
+                           std::vector<float> &right)
+{
+    if (!d_stereo)
+    {
+        d_sum.process(in, n, left);
+        d_deemph_l.process(left.data(), left.size());
+        right = left;
+        return;
+    }
+
+    d_tone.process(in, n, d_pilot);
+    d_delay.append(in, n);
+    const float *delayed = d_delay.data();
+
+    d_mixed.resize(n);
+    for (size_t i = 0; i < n; i++)
+    {
+        // regenerate the suppressed subcarrier from the pilot tone
+        float ph = d_pll.phase();
+        d_mixed[i] = delayed[i] * std::sin(d_oirt ? ph : 2 * ph);
+        d_pll.advance(d_pilot[i]);
+    }
+
+    d_sum.process(delayed, n, left);
+    d_diff.process(d_mixed.data(), n, right);
+    d_delay.consume(n);
+
+    for (size_t i = 0; i < left.size(); i++)
+    {
+        float sum = left[i], diff = right[i];
+        left[i] = sum + diff;
+        right[i] = sum - diff;
+    }
+    d_deemph_l.process(left.data(), left.size());
+    d_deemph_r.process(right.data(), right.size());
 }

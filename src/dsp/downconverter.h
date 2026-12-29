@@ -20,41 +20,36 @@
  * the Free Software Foundation, Inc., 51 Franklin Street,
  * Boston, MA 02110-1301, USA.
  */
-#pragma once
+#ifndef DOWNCONVERTER_H
+#define DOWNCONVERTER_H
 
-#include <gnuradio/blocks/rotator_cc.h>
-#include <gnuradio/filter/freq_xlating_fir_filter.h>
-#include <gnuradio/hier_block2.h>
+#include "dsp/core/fir_filter.h"
 
-class downconverter_cc;
-
-#if GNURADIO_VERSION < 0x030900
-typedef boost::shared_ptr<downconverter_cc> downconverter_cc_sptr;
-#else
-typedef std::shared_ptr<downconverter_cc> downconverter_cc_sptr;
-#endif
-downconverter_cc_sptr make_downconverter_cc(unsigned int decim, double center_freq, double samp_rate);
-
-class downconverter_cc : public gr::hier_block2
+/*! \brief Shift a channel to zero frequency and decimate.
+ *  \ingroup DSP
+ *
+ * When decimating, the frequency shift is folded into the filter taps so that
+ * all work is done at the output rate.
+ */
+class downconverter_cc
 {
-    friend downconverter_cc_sptr make_downconverter_cc(unsigned int decim, double center_freq, double samp_rate);
-
 public:
     downconverter_cc(unsigned int decim, double center_freq, double samp_rate);
-    ~downconverter_cc();
+
     void set_decim_and_samp_rate(unsigned int decim, double samp_rate);
     void set_center_freq(double center_freq);
+    void process(const cf32 *in, size_t n, std::vector<cf32> &out);
 
 private:
+    void update_taps();
+
     unsigned int d_decim;
     double d_center_freq;
     double d_samp_rate;
+    cf32   d_phase;
+    cf32   d_phase_inc;
     std::vector<float> d_proto_taps;
-
-    void connect_all();
-    void update_proto_taps();
-    void update_phase_inc();
-
-    gr::filter::freq_xlating_fir_filter_ccf::sptr filt;
-    gr::blocks::rotator_cc::sptr rot;
+    fir_filter<cf32, cf32, cf32> d_filt;
 };
+
+#endif // DOWNCONVERTER_H

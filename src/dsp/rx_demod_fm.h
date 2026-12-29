@@ -20,55 +20,39 @@
  * the Free Software Foundation, Inc., 51 Franklin Street,
  * Boston, MA 02110-1301, USA.
  */
-#pragma once
+#ifndef RX_DEMOD_FM_H
+#define RX_DEMOD_FM_H
 
-#include <gnuradio/analog/quadrature_demod_cf.h>
-#include <gnuradio/hier_block2.h>
 #include <vector>
-#include "dsp/fm_deemph.h"
+#include "dsp/core/firdes.h"
+#include "dsp/core/iir_filter.h"
 
-class rx_demod_fm;
-#if GNURADIO_VERSION < 0x030900
-typedef boost::shared_ptr<rx_demod_fm> rx_demod_fm_sptr;
-#else
-typedef std::shared_ptr<rx_demod_fm> rx_demod_fm_sptr;
-#endif
-
-/*! \brief Return a shared_ptr to a new instance of rx_demod_fm.
- *  \param quad_rate The input sample rate.
- *  \param max_dev Maximum deviation in Hz
- *  \param tau De-emphasis time constant in seconds (75us in US, 50us in EUR, 0.0 disables).
- *
- * This is effectively the public constructor. To avoid accidental use
- * of raw pointers, rx_demod_fm's constructor is private.
- * make_rx_dmod_fm is the public interface for creating new instances.
+/*! \brief Configure a filter for FM de-emphasis.
+ *  \param tau Time constant in seconds, 0 to disable.
  */
-rx_demod_fm_sptr make_rx_demod_fm(float quad_rate, float max_dev=5000.0, double tau=50.0e-6);
+void set_fm_deemph(iir1 &filter, double rate, double tau);
 
 /*! \brief FM demodulator.
  *  \ingroup DSP
  *
- * This class implements the FM demodulator using the gr_quadrature_demod block.
- * It also provides de-emphasis with variable time constant (use 0.0 to disable).
- *
+ * The output is 1.0 at the maximum deviation.
  */
-class rx_demod_fm : public gr::hier_block2
+class rx_demod_fm
 {
-
 public:
-    rx_demod_fm(float quad_rate, float max_dev, double tau); // FIXME: should be private
-    ~rx_demod_fm();
+    rx_demod_fm(float quad_rate, float max_dev, double tau);
 
     void set_max_dev(float max_dev);
     void set_tau(double tau);
+    void process(const cf32 *in, size_t n, std::vector<float> &out);
 
 private:
-    /* GR blocks */
-    gr::analog::quadrature_demod_cf::sptr   d_quad;      /*! The quadrature demodulator block. */
-    fm_deemph_sptr                          d_deemph;    /*! De-emphasis IIR filter. */
-    std::vector<float>            d_taps;      /*! Taps for the PFB resampler. */
-
-    /* other parameters */
-    float       d_quad_rate;     /*! Quadrature rate. */
-    float       d_max_dev;       /*! Max deviation. */
+    float d_quad_rate;
+    float d_gain;
+    bool  d_use_deemph;
+    iir1  d_deemph;
+    cf32  d_last;
+    std::vector<cf32> d_tmp;
 };
+
+#endif // RX_DEMOD_FM_H

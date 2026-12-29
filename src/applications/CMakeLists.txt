@@ -5,8 +5,6 @@ add_source_files(SRCS_LIST
 	gqrx/main.cpp
 	gqrx/mainwindow.cpp
 	gqrx/mainwindow.h
-	gqrx/receiver.cpp
-	gqrx/receiver.h
 	gqrx/remote_control_settings.cpp
 	gqrx/remote_control_settings.h
 	gqrx/remote_control.cpp
@@ -14,7 +12,6 @@ add_source_files(SRCS_LIST
 	gqrx/rig_sync_config.h
 	gqrx/recentconfig.cpp
 	gqrx/recentconfig.h
-	gqrx/file_resources.cpp
 )
 
 if(RIG_SYNC_FOUND)
@@ -29,4 +26,12 @@ endif()
 add_source_files(UI_SRCS_LIST
 	gqrx/mainwindow.ui
 	gqrx/remote_control_settings.ui
+)
+
+#######################################################################################################################
+# Add the receiver to ENGINE_SRCS_LIST
+add_source_files(ENGINE_SRCS_LIST
+	gqrx/receiver.cpp
+	gqrx/receiver.h
+	gqrx/sample_queue.h
 )

@@ -1,5 +1,5 @@
 title: gqrx
-brief: SDR receiver implemented using GNU Radio and the Qt GUI toolkit
+brief: SDR receiver implemented using the Qt GUI toolkit
 tags:
   - AM
   - FM
@@ -10,17 +10,15 @@ author:
 copyright_owner:
   - Alexandru Csete
 dependencies:
-  - gnuradio
-  - gnuradio-soapy
-  - SoapySDR
+  - soapysdr
   - Qt5
 repo: https://github.com/gqrx-sdr/gqrx.git
 stable_release: HEAD
 icon:
 ---
 
-Gqrx is an open source software defined radio (SDR) receiver implemented using GNU Radio and the Qt GUI toolkit.
-Currently it works on Linux and Mac with hardware supported by SoapySDR, including Funcube Dongle, RTL-SDR, Airspy, HackRF, BladeRF, RFSpace and USRP.
+Gqrx is an open source software defined radio (SDR) receiver implemented using the Qt GUI toolkit.
+Currently it works on Linux and Mac with hardware supported by SoapySDR, including RTL-SDR, Airspy, HackRF, BladeRF and USRP.
 Gqrx can operate as an AM/FM/SSB receiver with audio output or as an FFT-only instrument.
 There are also various hooks for interacting with external application using nertwork sockets.
 
@@ -32,7 +30,7 @@ Please see https://gqrx.dk/download for a list of download resources.
 
 Usage:
 
-It is strongly recommended to run the "volk_profile" gnuradio utility before running gqrx.
+It is strongly recommended to run the "volk_profile" utility before running gqrx.
 This will detect and enable processor specific optimisations and will in many cases give a significant performance boost.
 The first time you start gqrx it will open a device configuration dialog.
 Supported devices that are connected to the computer are discovered automatically and you can select any of them in the drop-down list.

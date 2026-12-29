@@ -21,25 +21,12 @@
  * the Free Software Foundation, Inc., 51 Franklin Street,
  * Boston, MA 02110-1301, USA.
  */
-#include <gnuradio/io_signature.h>
-#include <gnuradio/gr_complex.h>
 #include "dsp/rx_noise_blanker_cc.h"
 
-rx_nb_cc_sptr make_rx_nb_cc(double sample_rate, float thld1, float thld2)
-{
-    return gnuradio::get_initial_sptr(new rx_nb_cc(sample_rate, thld1, thld2));
-}
-
-
 /*! \brief Create noise blanker object.
- *
- * Use make_rx_nb_cc() instead.
  */
 rx_nb_cc::rx_nb_cc(double sample_rate, float thld1, float thld2)
-    : gr::sync_block ("rx_nb_cc",
-          gr::io_signature::make(1, 1, sizeof(gr_complex)),
-          gr::io_signature::make(1, 1, sizeof(gr_complex))),
-      d_nb1_on(false),
+    : d_nb1_on(false),
       d_nb2_on(false),
       d_sample_rate(sample_rate),
       d_thld_nb1(thld1),
@@ -54,46 +41,17 @@ rx_nb_cc::rx_nb_cc(double sample_rate, float thld1, float thld2)
 
 }
 
-rx_nb_cc::~rx_nb_cc()
+/*! \brief Process samples in place. */
+void rx_nb_cc::process(cf32 *buf, size_t n)
 {
-
-}
-
-/*! \brief Receiver noise blanker work method.
- *  \param mooutput_items
- *  \param input_items
- *  \param output_items
- */
-int rx_nb_cc::work(int noutput_items,
-                   gr_vector_const_void_star &input_items,
-                   gr_vector_void_star &output_items)
-{
-    const gr_complex *in = (const gr_complex *) input_items[0];
-    gr_complex *out = (gr_complex *) output_items[0];
-    int i;
-
-    std::lock_guard<std::mutex> lock(d_mutex);
-
-    // copy data into output buffer then perform the processing on that buffer
-    for (i = 0; i < noutput_items; i++)
-    {
-        out[i] = in[i];
-    }
-
     if (d_nb1_on)
-    {
-        process_nb1(out, noutput_items);
-    }
+        process_nb1(buf, (int)n);
     if (d_nb2_on)
-    {
-        process_nb2(out, noutput_items);
-    }
-
-    return noutput_items;
+        process_nb2(buf, (int)n);
 }
 
 /*! \brief Perform noise blanker 1 processing.
- *  \param buf The data buffer holding gr_complex samples.
+ *  \param buf The data buffer holding cf32 samples.
  *  \param num The number of samples in the buffer.
  *
  * Noise blanker 1 is the first noise blanker in the processing chain.
@@ -101,10 +59,10 @@ int rx_nb_cc::work(int noutput_items,
  *
  * FIXME: Needs different constants for higher sample rates?
  */
-void rx_nb_cc::process_nb1(gr_complex *buf, int num)
+void rx_nb_cc::process_nb1(cf32 *buf, int num)
 {
     float cmag;
-    gr_complex zero(0.0, 0.0);
+    cf32 zero(0.0, 0.0);
 
     for (int i = 0; i < num; i++)
     {
@@ -131,7 +89,7 @@ void rx_nb_cc::process_nb1(gr_complex *buf, int num)
 }
 
 /*! \brief Perform noise blanker 2 processing.
- *  \param buf The data buffer holding gr_complex samples.
+ *  \param buf The data buffer holding cf32 samples.
  *  \param num The number of samples in the buffer.
  *
  * Noise blanker 2 is the second noise blanker in the processing chain.
@@ -139,23 +97,22 @@ void rx_nb_cc::process_nb1(gr_complex *buf, int num)
  *
  * FIXME: Needs different constants for higher sample rates?
  */
-void rx_nb_cc::process_nb2(gr_complex *buf, int num)
+void rx_nb_cc::process_nb2(cf32 *buf, int num)
 {
     float cmag;
-    gr_complex c1(0.99);
-    gr_complex c2(0.01);
+    cf32 c1(0.99f);
+    cf32 c2(0.01f);
 
     for (int i = 0; i < num; i++)
     {
         cmag = abs(buf[i]);
         d_avgmag_nb2 = 0.999f*d_avgmag_nb2 + 0.001f*cmag;
 
-        if (cmag > d_thld_nb2*d_avgmag_nb2) {
+        if (cmag > d_thld_nb2*d_avgmag_nb2)
             buf[i] = d_avgsig;
-            //std::cout << "fft_nb " << cmag << " avg " << d_avgmag_nb2 << "\n";
-        }
-        d_avgsig = c1*d_avgsig + c2*buf[i];
 
+        // after blanking, so that pulses do not change the average
+        d_avgsig = c1*d_avgsig + c2*buf[i];
     }
 }
 

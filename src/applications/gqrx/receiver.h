@@ -23,52 +23,43 @@
 #ifndef RECEIVER_H
 #define RECEIVER_H
 
-#include <gnuradio/blocks/file_sink.h>
-#include <gnuradio/blocks/file_source.h>
-#include <gnuradio/blocks/multiply_const.h>
-#include <gnuradio/blocks/null_sink.h>
-#include <gnuradio/blocks/throttle.h>
-#include <gnuradio/blocks/wavfile_sink.h>
-#include <gnuradio/blocks/wavfile_source.h>
-#include <gnuradio/top_block.h>
-
-#include <gnuradio/soapy/source.h>
+#include <atomic>
+#include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
+#include <vector>
 
+#include "applications/gqrx/sample_queue.h"
 #include "dsp/correct_iq_cc.h"
 #include "dsp/downconverter.h"
 #include "dsp/filter/fir_decim.h"
+#include "dsp/rx_fft.h"
 #include "dsp/rx_noise_blanker_cc.h"
 #include "dsp/rx_filter.h"
-#include "dsp/rx_meter.h"
-#include "dsp/rx_agc_xx.h"
-#include "dsp/rx_demod_fm.h"
-#include "dsp/rx_demod_am.h"
-#include "dsp/rx_fft.h"
 #include "dsp/sniffer_f.h"
-#include "dsp/resampler_xx.h"
-#include "interfaces/udp_sink_f.h"
+#include "input/iq_source.h"
+#include "interfaces/iq_recorder.h"
+#include "interfaces/udp_sink.h"
+#include "interfaces/wav_file.h"
+#include "portaudio/portaudio_sink.h"
 #include "receivers/receiver_base.h"
 
-#ifdef WITH_PULSEAUDIO
-#include "pulseaudio/pa_sink.h"
-#elif WITH_PORTAUDIO
-#include "portaudio/portaudio_sink.h"
-#else
-#include <gnuradio/audio/sink.h>
-#endif
-
 /**
- * @defgroup DSP Digital signal processing library based on GNU Radio
+ * @defgroup DSP Digital signal processing library
  */
 
 /**
  * @brief Top-level receiver class.
  * @ingroup DSP
  *
- * This class encapsulates the GNU Radio flow graph for the receiver.
  * Front-ends should only control the receiver through the interface provided
- * by this class.
+ * by this class. All methods must be called from the same thread.
+ *
+ * While the receiver is running, one thread reads samples from the input device
+ * into a queue, and a second thread does all signal processing. The latter holds
+ * d_mutex while it processes a block of about 10 ms, so settings can be changed
+ * safely between two blocks.
  */
 class receiver
 {
@@ -221,8 +212,8 @@ public:
     status      stop_sniffer();
     void        get_sniffer_data(float * outbuff, unsigned int &num);
 
-    bool        is_recording_audio(void) const { return d_recording_wav; }
-    bool        is_snifffer_active(void) const { return d_sniffer_active; }
+    bool        is_recording_audio(void) const { return wav_sink != nullptr; }
+    bool        is_snifffer_active(void) const { return sniffer != nullptr; }
 
     /* rds functions */
     void        get_rds_data(std::string &outbuff, int &num);
@@ -235,14 +226,14 @@ public:
     static std::string escape_filename(std::string filename);
 
 private:
-    void        connect_all(rx_chain type);
-
-    //! Build the I/Q file source (file playback / zero source).
-    void        create_file_source(const std::string &filename, double rate,
-                                   bool repeat);
-    //! Parse a "file=...,rate=...,freq=...,repeat=..." device string.
-    static bool parse_file_devstr(const std::string &devstr, std::string &filename,
-                                  double &rate, double &freq, bool &repeat);
+    void        open_audio(const std::string &device);
+    void        update_rates();
+    void        start_threads();
+    void        stop_threads();
+    size_t      block_size() const;
+    void        run_input();
+    void        run_dsp();
+    void        process(cf32 *buf, size_t n);
 
 private:
     bool        d_running;          /*!< Whether receiver is running or not. */
@@ -255,68 +246,46 @@ private:
     double      d_rf_freq;          /*!< Current RF frequency. */
     double      d_filter_offset;    /*!< Current filter offset */
     double      d_cw_offset;        /*!< CW offset */
-    bool        d_recording_iq;     /*!< Whether we are recording I/Q file. */
-    bool        d_recording_wav;    /*!< Whether we are recording WAV file. */
-    bool        d_sniffer_active;   /*!< Only one data decoder allowed. */
+    float       d_audio_gain;       /*!< Audio gain factor. */
     bool        d_iq_rev;           /*!< Whether I/Q is reversed or not. */
     bool        d_dc_cancel;        /*!< Enable automatic DC removal. */
     bool        d_iq_balance;       /*!< Enable automatic IQ balance. */
+    bool        d_soft_iq_balance;  /*!< IQ balance is not done by the device. */
 
     std::string input_devstr;  /*!< Current input device string. */
     std::string output_devstr; /*!< Current output device string. */
 
     rx_demod    d_demod;       /*!< Current demodulator. */
 
-    gr::top_block_sptr         tb;        /*!< The GNU Radio top block. */
+    std::unique_ptr<iq_source>          src;            /*!< I/Q source. */
+    std::unique_ptr<fir_decim_cc>       input_decim;    /*!< Input decimator. */
+    std::unique_ptr<receiver_base_cf>   rx;             /*!< receiver. */
 
-    gr::soapy::source::sptr   soapy_src; /*!< SoapySDR source. Null during I/Q file playback. */
+    iq_balance_cc       iq_bal;     /*!< I/Q balance correction. */
+    dc_corr_cc          dc_corr;    /*!< DC corrector. */
+    rx_nb_cc            fft_nb;     /*!< Noise blanker for the baseband FFT. */
+    rx_fft_c            iq_fft;     /*!< Baseband FFT. */
+    rx_fft_f            audio_fft;  /*!< Audio FFT. */
+    downconverter_cc    ddc;        /*!< Digital down-converter for demod chain. */
 
-    gr::blocks::file_source::sptr d_file_src;  /*!< I/Q file source (file playback / zero source). */
-    gr::blocks::throttle::sptr    d_throttle;  /*!< Throttles file playback to real time. */
-    gr::basic_block_sptr      d_source;  /*!< Active input source feeding the flowgraph. */
-    bool                      d_iq_file; /*!< True when the input is an I/Q file rather than a device. */
+    std::unique_ptr<iq_recorder>    iq_sink;    /*!< I/Q file recorder. */
+    std::unique_ptr<wav_writer>     wav_sink;   /*!< WAV file for recording. */
+    std::unique_ptr<wav_reader>     wav_src;    /*!< WAV file for playback. */
+    std::unique_ptr<sniffer_f>      sniffer;    /*!< Audio for data decoders. */
+    std::unique_ptr<portaudio_sink> audio_snk;  /*!< Audio output. */
+    udp_sink                        audio_udp_sink; /*!< Audio over the network. */
 
-    fir_decim_cc_sptr         input_decim;      /*!< Input decimator. */
-    receiver_base_cf_sptr     rx;        /*!< receiver. */
+    mutable std::mutex  d_mutex;    /*!< Protects everything used in process(). */
+    std::thread         d_input_thread;
+    std::thread         d_dsp_thread;
+    std::atomic<bool>   d_stop;     /*!< Asks the threads to finish. */
+    sample_queue        d_queue;    /*!< Samples from the input device. */
 
-    dc_corr_cc_sptr           dc_corr;   /*!< DC corrector block. */
-    iq_swap_cc_sptr           iq_swap;   /*!< I/Q swapping block. */
-
-    rx_fft_c_sptr             iq_fft;     /*!< Baseband FFT block. */
-    rx_fft_f_sptr             audio_fft;  /*!< Audio FFT block. */
-    rx_nb_cc_sptr             fft_nb;        // noise blanker for fft
-
-    downconverter_cc_sptr     ddc;        /*!< Digital down-converter for demod chain. */
-
-    gr::blocks::multiply_const_ff::sptr audio_gain0; /*!< Audio gain block. */
-    gr::blocks::multiply_const_ff::sptr audio_gain1; /*!< Audio gain block. */
-    gr::blocks::multiply_const_ff::sptr wav_gain0; /*!< WAV file gain block. */
-    gr::blocks::multiply_const_ff::sptr wav_gain1; /*!< WAV file gain block. */
-
-    gr::blocks::file_sink::sptr         iq_sink;     /*!< I/Q file sink. */
-
-    gr::blocks::wavfile_sink::sptr      wav_sink;   /*!< WAV file sink for recording. */
-    gr::blocks::wavfile_source::sptr    wav_src;    /*!< WAV file source for playback. */
-    gr::blocks::null_sink::sptr         audio_null_sink0; /*!< Audio null sink used during playback. */
-    gr::blocks::null_sink::sptr         audio_null_sink1; /*!< Audio null sink used during playback. */
-
-    udp_sink_f_sptr   audio_udp_sink;  /*!< UDP sink to stream audio over the network. */
-    sniffer_f_sptr    sniffer;    /*!< Sample sniffer for data decoders. */
-    resampler_ff_sptr sniffer_rr; /*!< Sniffer resampler. */
-
-#ifdef WITH_PULSEAUDIO
-    pa_sink_sptr              audio_snk;  /*!< Pulse audio sink. */
-#elif WITH_PORTAUDIO
-    portaudio_sink_sptr       audio_snk;  /*!< portaudio sink */
-#elif WITH_NULLAUDIO
-    gr::blocks::null_sink::sptr     audio_snk;  /*!< gr audio sink */
-
-#else
-    gr::audio::sink::sptr     audio_snk;  /*!< gr audio sink */
-#endif
-
-    //! Get a path to a file containing random bytes
-    static std::string get_zero_file(void);
+    std::vector<cf32>   d_decimated;
+    std::vector<cf32>   d_fft_in;
+    std::vector<cf32>   d_quad;
+    std::vector<float>  d_left;
+    std::vector<float>  d_right;
 };
 
 #endif // RECEIVER_H

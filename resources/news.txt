@@ -3,6 +3,9 @@
 
        NEW: "S", "A", "D" shortcuts retune to put RX at center / move view right / left.
    CHANGED: AM mode shortcut is now Shift+M, LSB is now L.
+   CHANGED: Replace GNU Radio and gr-osmosdr by own signal processing and SoapySDR.
+   CHANGED: Use PortAudio for audio output on all systems.
+   REMOVED: rtl_tcp input and FUNcube Dongle control.
      FIXED: Use default FFT plot & waterfall ranges when settings are invalid.
 
 

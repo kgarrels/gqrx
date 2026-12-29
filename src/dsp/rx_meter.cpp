@@ -20,77 +20,31 @@
  * the Free Software Foundation, Inc., 51 Franklin Street,
  * Boston, MA 02110-1301, USA.
  */
-#include <math.h>
+#include <cmath>
 #include <volk/volk.h>
-#include <gnuradio/io_signature.h>
-#include <dsp/rx_meter.h>
-#include <iostream>
+#include "dsp/rx_meter.h"
 
-
-rx_meter_c_sptr make_rx_meter_c(double quad_rate)
+float rx_meter_c::get_level_db() const
 {
-    return gnuradio::get_initial_sptr(new rx_meter_c(quad_rate));
-}
-
-rx_meter_c::rx_meter_c(double quad_rate)
-    : gr::sync_block ("rx_meter_c",
-          gr::io_signature::make(1, 1, sizeof(gr_complex)),
-          gr::io_signature::make(0, 0, 0)),
-      d_quadrate(quad_rate),
-      d_avgsize(quad_rate * 0.100)
-{
-    /* allocate circular buffer */
-#if GNURADIO_VERSION < 0x031000
-    d_writer = gr::make_buffer(d_avgsize + d_quadrate, sizeof(gr_complex));
-#else
-    d_writer = gr::make_buffer(d_avgsize + d_quadrate, sizeof(gr_complex), 1, 1);
-#endif
-    d_reader = gr::buffer_add_reader(d_writer, 0);
-
-    d_lasttime = std::chrono::steady_clock::now();
-}
-
-rx_meter_c::~rx_meter_c()
-{
-}
-
-
-int rx_meter_c::work(int noutput_items,
-                     gr_vector_const_void_star &input_items,
-                     gr_vector_void_star &output_items)
-{
-    std::lock_guard<std::mutex> lock(d_mutex);
-
-    const gr_complex *in = (const gr_complex *) input_items[0];
-    (void) output_items; // unused
-
-    int items_to_copy = std::min(noutput_items, (int)d_writer->bufsize());
-    if (items_to_copy < noutput_items)
-        in += (noutput_items - items_to_copy);
-
-    if (d_writer->space_available() < items_to_copy)
-        d_reader->update_read_pointer(items_to_copy - d_writer->space_available());
-    memcpy(d_writer->write_pointer(), in, sizeof(gr_complex) * items_to_copy);
-    d_writer->update_write_pointer(items_to_copy);
-
-    return noutput_items;
-}
-
-
-float rx_meter_c::get_level_db()
-{
-    std::lock_guard<std::mutex> lock(d_mutex);
-
-    if ((unsigned int)d_reader->items_available() < d_avgsize)
+    if (d_buffer.count() < d_buffer.size())
         return 0;
 
-    std::chrono::time_point<std::chrono::steady_clock> now = std::chrono::steady_clock::now();
-    std::chrono::duration<double> diff = now - d_lasttime;
-    d_lasttime = now;
-
-    d_reader->update_read_pointer(std::min((unsigned int)(diff.count() * d_quadrate * 1.001), (unsigned int)d_reader->items_available() - d_avgsize));
     float sum = 0;
-    volk_32f_x2_dot_prod_32f(&sum, (float *)d_reader->read_pointer(), (float *)d_reader->read_pointer(), d_avgsize * 2);
-    float power = sum / (float)(d_avgsize);
-    return 10.f * log10f(power + 1.0e-20f);
+    d_buffer.read_latest(d_buffer.size(), [&sum](const cf32 *data, size_t, size_t n) {
+        const float *p = reinterpret_cast<const float *>(data);
+        float part = 0;
+        volk_32f_x2_dot_prod_32f(&part, p, p, 2 * n);
+        sum += part;
+    });
+    return 10.f * log10f(sum / (float)d_buffer.size() + 1.0e-20f);
+}
+
+void rx_squelch_cc::process(cf32 *buf, size_t n)
+{
+    for (size_t i = 0; i < n; i++)
+    {
+        d_power += d_alpha * (std::norm(buf[i]) - d_power);
+        if (d_power < d_threshold)
+            buf[i] = cf32();
+    }
 }

@@ -32,13 +32,7 @@
 #include <QStringList>
 #include <SoapySDR/Types.hpp>
 
-#ifdef WITH_PULSEAUDIO
-#include "pulseaudio/pa_device_list.h"
-#elif WITH_PORTAUDIO
 #include "portaudio/device_list.h"
-#elif defined(Q_OS_DARWIN)
-#include "osxaudio/device_list.h"
-#endif
 
 
 namespace Ui {
@@ -87,13 +81,7 @@ private:
     RateQuery       m_rateQuery;
     QHash<QString, SoapySDR::RangeList> m_rateCache; // sample rate ranges per device string
 
-#ifdef WITH_PULSEAUDIO
-    vector<pa_device>           outDevList;
-#elif WITH_PORTAUDIO
     vector<portaudio_device>    outDevList;
-#elif defined(Q_OS_DARWIN)
-    vector<osxaudio_device>     outDevList;
-#endif
 
 };
 

@@ -24,106 +24,41 @@
 #ifndef RX_DEMOD_AM_H
 #define RX_DEMOD_AM_H
 
-#include <gnuradio/hier_block2.h>
-#include <gnuradio/blocks/complex_to_mag.h>
-#include <gnuradio/blocks/complex_to_real.h>
-#include <gnuradio/analog/pll_carriertracking_cc.h>
-#include <gnuradio/filter/iir_filter_ffd.h>
-#include <vector>
+#include "dsp/core/carrier_pll.h"
+#include "dsp/core/iir_filter.h"
 
-class rx_demod_am;
-class rx_demod_amsync;
-
-#if GNURADIO_VERSION < 0x030900
-typedef boost::shared_ptr<rx_demod_am> rx_demod_am_sptr;
-typedef boost::shared_ptr<rx_demod_amsync> rx_demod_amsync_sptr;
-#else
-typedef std::shared_ptr<rx_demod_am> rx_demod_am_sptr;
-typedef std::shared_ptr<rx_demod_amsync> rx_demod_amsync_sptr;
-#endif
-
-/*! \brief Return a shared_ptr to a new instance of rx_demod_am.
- *  \param quad_rate The input sample rate.
- *  \param dcr Enable DCR
- *
- * This is effectively the public constructor.
- */
-rx_demod_am_sptr make_rx_demod_am(float quad_rate, bool dcr=true);
-
-/*! \brief AM demodulator.
+/*! \brief AM envelope demodulator.
  *  \ingroup DSP
- *
- * This class implements the AM demodulator as envelope detector.
- * AM demodulation is simply a conversion from complex to magnitude.
- * This block implements an optional IIR DC-removal filter for the demodulated signal.
- *
  */
-class rx_demod_am : public gr::hier_block2
+class rx_demod_am
 {
-
 public:
-    rx_demod_am(float quad_rate, bool dcr=true); // FIXME: could be private
-    ~rx_demod_am();
+    explicit rx_demod_am(bool dcr);
 
-    void set_dcr(bool dcr);
+    void set_dcr(bool dcr) { d_dcr_enabled = dcr; }
+    void process(const cf32 *in, size_t n, std::vector<float> &out);
 
 private:
-    /* GR blocks */
-    gr::blocks::complex_to_mag::sptr    d_demod;  /*! AM demodulation (complex to magnitude). */
-    gr::filter::iir_filter_ffd::sptr    d_dcr;    /*! DC removal (IIR high pass). */
-
-    /* other parameters */
-    bool   d_dcr_enabled;   /*! DC removal flag. */
-
-    /* IIR DC-removal filter taps */
-    std::vector<double> d_fftaps;   /*! Feed forward taps. */
-    std::vector<double> d_fbtaps;   /*! Feed back taps. */
-
+    bool d_dcr_enabled;     /*!< DC removal */
+    iir1 d_dcr;
 };
-
-
-/*! \brief Return a shared_ptr to a new instance of rx_demod_amsync.
- *  \param quad_rate The input sample rate.
- *  \param dcr Enable DCR
- *  \param pll_bw The new PLL BW.
- *
- * This is effectively the public constructor.
- */
-rx_demod_amsync_sptr make_rx_demod_amsync(float quad_rate, bool dcr=true, float pll_bw=0.001);
-
 
 /*! \brief Synchronous AM demodulator.
  *  \ingroup DSP
- *
- * This class implements a synchronous AM demodulator.
- * A PLL tracks the carrier frequency and is mixed with the signal, shifting it to
- * 0 Hz.
- * This block implements an optional IIR DC-removal filter for the demodulated signal.
- *
  */
-class rx_demod_amsync : public gr::hier_block2
+class rx_demod_amsync
 {
-
 public:
-    rx_demod_amsync(float quad_rate, bool dcr=true, float pll_bw=0.001); // FIXME: could be private
-    ~rx_demod_amsync();
+    rx_demod_amsync(float quad_rate, bool dcr, float pll_bw);
 
-    void set_dcr(bool dcr);
-    void set_pll_bw(float pll_bw);
+    void set_dcr(bool dcr) { d_dcr_enabled = dcr; }
+    void set_pll_bw(float pll_bw) { d_pll.set_bandwidth(pll_bw); }
+    void process(const cf32 *in, size_t n, std::vector<float> &out);
 
 private:
-    /* GR blocks */
-    gr::analog::pll_carriertracking_cc::sptr d_demod1;
-    gr::blocks::complex_to_real::sptr d_demod2;
-    gr::filter::iir_filter_ffd::sptr    d_dcr;    /*! DC removal (IIR high pass). */
-
-    /* other parameters */
-    bool   d_dcr_enabled;   /*! DC removal flag. */
-
-    /* IIR DC-removal filter taps */
-    std::vector<double> d_fftaps;   /*! Feed forward taps. */
-    std::vector<double> d_fbtaps;   /*! Feed back taps. */
-
+    bool d_dcr_enabled;     /*!< DC removal */
+    iir1 d_dcr;
+    carrier_pll d_pll;
 };
 
 #endif // RX_DEMOD_AM_H

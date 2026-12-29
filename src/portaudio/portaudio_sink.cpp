@@ -20,204 +20,147 @@
  * the Free Software Foundation, Inc., 51 Franklin Street,
  * Boston, MA 02110-1301, USA.
  */
-#include <gnuradio/io_signature.h>
-#include <stdio.h>
+#include <iostream>
+#include <stdexcept>
 
-#include "device_list.h"
-#include "portaudio_sink.h"
+#include "portaudio/device_list.h"
+#include "portaudio/portaudio_sink.h"
 
-/**
- * Create a new portaudio sink object.
- * @param device_name The name of the audio device, or NULL for default.
- * @param audio_rate The sample rate of the audio stream.
- * @param app_name Application name.
- * @param stream_name The audio stream name.
- */
-portaudio_sink_sptr make_portaudio_sink(const string device_name,
-                                        int audio_rate,
-                                        const string app_name,
-                                        const string stream_name)
+portaudio_sink::portaudio_sink(const std::string &device_name, int audio_rate)
+    : d_stream(nullptr),
+      d_params(),
+      d_null(device_name == "null"),
+      d_rate(audio_rate),
+      d_size(65536),
+      d_written(0),
+      d_read(0),
+      d_target((size_t)audio_rate / 10),
+      d_underruns(0),
+      d_playing(false),
+      d_rr0(1.0),
+      d_rr1(1.0),
+      d_level((double)audio_rate / 10)
 {
-    return gnuradio::get_initial_sptr(new portaudio_sink(device_name,
-                                                         audio_rate,
-                                                         app_name,
-                                                         stream_name));
-}
+    d_ring.resize(2 * d_size);
+    if (d_null)
+        return;
 
-portaudio_sink::portaudio_sink(const string device_name, int audio_rate,
-                 const string app_name, const string stream_name)
-  : gr::sync_block ("portaudio_sink",
-        gr::io_signature::make (1, 2, sizeof(float)),
-        gr::io_signature::make (0, 0, 0)),
-    d_stream_name(stream_name),
-    d_app_name(app_name),
-    d_audio_rate(audio_rate)
-{
-
-    // find device index
-    PaDeviceIndex           idx;
-    portaudio_device_list   devices;
-
-    idx = devices.get_output_device_index(device_name);
+    portaudio_device_list devices;
+    PaDeviceIndex idx = devices.get_output_device_index(device_name);
     if (idx == -1)
-    {
-        fprintf(stderr, "Using default audio device\n");
         idx = Pa_GetDefaultOutputDevice();
-    }
-    else
-    {
-        fprintf(stderr, "Audio device '%s' has index %d\n",
-                device_name.data(), idx);
-    }
 
-    // Initialize stream parameters
-    d_out_params.device = idx;
-    d_out_params.channelCount = 2;
-    d_out_params.sampleFormat = paFloat32;
-    d_out_params.suggestedLatency =
-            Pa_GetDeviceInfo(d_out_params.device)->defaultHighOutputLatency;
-    d_out_params.hostApiSpecificStreamInfo = NULL;
+    const PaDeviceInfo *info = idx == paNoDevice ? nullptr : Pa_GetDeviceInfo(idx);
+    if (!info)
+        throw std::runtime_error("No audio output device found");
 
-    if (Pa_IsFormatSupported(NULL, &d_out_params, d_audio_rate) != paFormatIsSupported)
-        fprintf(stderr, "portaudio_sink(): Audio output device does not support requested format.\n");
+    d_params.device = idx;
+    d_params.channelCount = 2;
+    d_params.sampleFormat = paFloat32;
+    d_params.suggestedLatency = info->defaultHighOutputLatency;
+    d_params.hostApiSpecificStreamInfo = nullptr;
 }
 
 portaudio_sink::~portaudio_sink()
 {
-    if (d_stream)
-        stop();
+    stop();
 }
 
-/* open and start audio stream */
 bool portaudio_sink::start()
 {
-    PaError     err;
+    if (d_null || d_stream)
+        return true;
 
-    err = Pa_OpenStream(&d_stream,
-                        NULL,           // inputParameters
-                        &d_out_params,
-                        d_audio_rate,
-                        paFramesPerBufferUnspecified,
-                        paClipOff,
-                        NULL,           // no callback, use blocking API
-                        NULL);
+    d_written = 0;
+    d_read = 0;
+    d_playing = false;
+    d_level = (double)d_target;
 
+    PaError err = Pa_OpenStream(&d_stream, nullptr, &d_params, d_rate,
+                                paFramesPerBufferUnspecified, paNoFlag,
+                                callback, this);
+    if (err == paNoError)
+    {
+        err = Pa_StartStream(d_stream);
+        if (err != paNoError)
+            Pa_CloseStream(d_stream);
+    }
     if (err != paNoError)
     {
-        fprintf(stderr,
-                "portaudio_sink::start(): Failed to open audio stream: %s\n",
-                Pa_GetErrorText(err));
         d_stream = nullptr;
+        std::cerr << "Failed to start audio stream: " << Pa_GetErrorText(err) << std::endl;
         return false;
     }
-
-    err = Pa_StartStream(d_stream);
-    if (err != paNoError)
-    {
-        fprintf(stderr,
-                "portaudio_sink::start(): Failed to start audio stream: %s\n",
-                Pa_GetErrorText(err));
-        Pa_CloseStream(d_stream);
-        d_stream = nullptr;
-        return false;
-    }
-
     return true;
 }
 
-/* Stop and close audio stream */
-bool portaudio_sink::stop()
+void portaudio_sink::stop()
 {
-    PaError     err;
-    bool        retval = true;
-
     if (!d_stream)
-        return true;
-
-    err = Pa_StopStream(d_stream);
-    if (err != paNoError)
-    {
-        retval = false;
-        fprintf(stderr,
-                "portaudio_sink::stop(): Error stopping audio stream: %s\n",
-                Pa_GetErrorText(err));
-    }
-
-    err = Pa_CloseStream(d_stream);
-    if (err != paNoError)
-    {
-        retval = false;
-        fprintf(stderr,
-                "portaudio_sink::stop(): Error closing audio stream: %s\n",
-                Pa_GetErrorText(err));
-    }
+        return;
+    Pa_AbortStream(d_stream);
+    Pa_CloseStream(d_stream);
     d_stream = nullptr;
-
-    return retval;
 }
 
-void portaudio_sink::select_device(string device_name)
+void portaudio_sink::write(const float *left, const float *right, size_t n)
 {
+    if (!d_stream || n == 0)
+        return;
 
+    // adjust the rate by up to 0.1% to compensate for clock differences
+    size_t level = d_written - d_read;
+    d_level += 0.01 * ((double)level - d_level);
+    double error = (d_level - (double)d_target) / d_rate;   // in seconds
+    double rate = 1.0 - std::min(std::max(0.01 * error, -1e-3), 1e-3);
+    d_rr0.adjust_rate(rate);
+    d_rr1.adjust_rate(rate);
+    d_rr0.process(left, n, d_tmp0);
+    d_rr1.process(right, n, d_tmp1);
+
+    size_t pos = d_written;
+    size_t count = std::min(d_tmp0.size(), d_size - level);
+    for (size_t i = 0; i < count; i++)
+    {
+        size_t idx = 2 * ((pos + i) & (d_size - 1));
+        d_ring[idx] = d_tmp0[i];
+        d_ring[idx + 1] = d_tmp1[i];
+    }
+    d_written = pos + count;
 }
 
-#define BUFFER_SIZE 100000
-int portaudio_sink::work(int noutput_items,
-                         gr_vector_const_void_star &input_items,
-                         gr_vector_void_star &output_items)
+int portaudio_sink::callback(const void *, void *out, unsigned long frames,
+                             const PaStreamCallbackTimeInfo *,
+                             PaStreamCallbackFlags, void *data)
 {
-    PaError     err;
+    static_cast<portaudio_sink *>(data)->fill((float *)out, frames);
+    return paContinue;
+}
 
-    static float    audio_buffer[BUFFER_SIZE];
-    float      *ptr = &audio_buffer[0];
-    int         i;
+void portaudio_sink::fill(float *out, size_t frames)
+{
+    size_t pos = d_read;
+    size_t level = d_written - pos;
 
-    (void) output_items;
+    // fill the buffer before playing
+    if (!d_playing && level >= d_target)
+        d_playing = true;
 
-    if (noutput_items > BUFFER_SIZE/2)
-        noutput_items = BUFFER_SIZE/2;
-
-    // two channels (stereo)
-    const float *data_l = (const float*) input_items[0];
-    const float *data_r = (const float*) input_items[1];
-    for (i = noutput_items; i > 0; i--)
+    size_t count = d_playing ? std::min(frames, level) : 0;
+    for (size_t i = 0; i < count; i++)
     {
-        *ptr++ = *data_l++;
-        *ptr++ = *data_r++;
+        size_t idx = 2 * ((pos + i) & (d_size - 1));
+        out[2 * i] = d_ring[idx];
+        out[2 * i + 1] = d_ring[idx + 1];
     }
+    std::fill(out + 2 * count, out + 2 * frames, 0.0f);
+    d_read = pos + count;
 
-    // audiobuffer will contain zeros if muted
-    if (audio_buffer[0] != 0.f) {
-        err = Pa_WriteStream(d_stream, audio_buffer, noutput_items);
-        if (err) fprintf(stderr, "portaudio_sink::work(): Error writing to audio device: %s\n", Pa_GetErrorText(err));
-    }
-    
-    return noutput_items;
-
-// code below supports 1 or 2 channels
-#if 0
-    if (input_items.size() == 2)
+    if (d_playing && count < frames)
     {
-        // two channels (stereo)
-        const float *data_l = (const float*) input_items[0]; // left channel
-        const float *data_r = (const float*) input_items[1]; // right channel
-        for (i = noutput_items; i > 0; i--)
-        {
-            *ptr++ = *data_l++;
-            *ptr++ = *data_r++;
-        }
+        // use a larger buffer from now on
+        d_playing = false;
+        d_underruns++;
+        d_target = std::min((size_t)d_target * 3 / 2, d_size / 2);
     }
-    else
-    {
-        // assume 1 channel (mono)
-        const float *data = (const float*) input_items[0];
-        for (i = noutput_items; i > 0; i--)
-        {
-            float a = *data++;
-            *ptr++ = a; // same data in left and right channel
-            *ptr++ = a;
-        }
-    }
-#endif
-
 }

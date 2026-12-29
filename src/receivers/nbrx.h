@@ -23,30 +23,14 @@
 #ifndef NBRX_H
 #define NBRX_H
 
-#include <gnuradio/analog/simple_squelch_cc.h>
-#include <gnuradio/basic_block.h>
-#include <gnuradio/blocks/complex_to_float.h>
-#include <gnuradio/blocks/complex_to_real.h>
 #include "receivers/receiver_base.h"
+#include "dsp/core/resampler.h"
 #include "dsp/rx_noise_blanker_cc.h"
 #include "dsp/rx_filter.h"
 #include "dsp/rx_meter.h"
 #include "dsp/rx_agc_xx.h"
 #include "dsp/rx_demod_fm.h"
 #include "dsp/rx_demod_am.h"
-//#include "dsp/resampler_ff.h"
-#include "dsp/resampler_xx.h"
-
-class nbrx;
-
-#if GNURADIO_VERSION < 0x030900
-typedef boost::shared_ptr<nbrx> nbrx_sptr;
-#else
-typedef std::shared_ptr<nbrx> nbrx_sptr;
-#endif
-
-/*! \brief Public constructor of nbrx_sptr. */
-nbrx_sptr make_nbrx(float quad_rate, float audio_rate);
 
 /*! \brief Narrow band analog receiver
  *  \ingroup RX
@@ -68,10 +52,9 @@ public:
 
 public:
     nbrx(float quad_rate, float audio_rate);
-    virtual ~nbrx() { };
 
-    bool start();
-    bool stop();
+    void process(const cf32 *in, size_t n, std::vector<float> &left,
+                 std::vector<float> &right);
 
     void set_quad_rate(float quad_rate);
 
@@ -116,28 +99,25 @@ public:
     void set_amsync_pll_bw(float pll_bw);
 
 private:
-    bool   d_running;          /*!< Whether receiver is running or not. */
-    float  d_quad_rate;        /*!< Input sample rate. */
-    int    d_audio_rate;       /*!< Audio output rate. */
+    float           d_quad_rate;    /*!< Input sample rate. */
+    nbrx_demod      d_demod;        /*!< Current demodulator. */
 
-    nbrx_demod                d_demod;    /*!< Current demodulator. */
+    resampler<cf32> iq_resamp;      /*!< Baseband resampler. */
+    rx_nb_cc        nb;             /*!< Noise blanker. */
+    rx_filter       filter;         /*!< Non-translating bandpass filter.*/
+    rx_meter_c      meter;          /*!< Signal strength. */
+    rx_squelch_cc   sql;            /*!< Squelch. */
+    rx_agc_cc       agc;            /*!< Receiver AGC. */
+    rx_demod_fm     demod_fm;       /*!< FM demodulator. */
+    rx_demod_am     demod_am;       /*!< AM demodulator. */
+    rx_demod_amsync demod_amsync;   /*!< AM-Sync demodulator. */
+    resampler<float> audio_rr0;     /*!< Audio resampler. */
+    resampler<float> audio_rr1;     /*!< Audio resampler. */
 
-    resampler_cc_sptr         iq_resamp;   /*!< Baseband resampler. */
-    rx_filter_sptr            filter;  /*!< Non-translating bandpass filter.*/
-
-    rx_nb_cc_sptr             nb;         /*!< Noise blanker. */
-    rx_meter_c_sptr           meter;      /*!< Signal strength. */
-    rx_agc_cc_sptr            agc;        /*!< Receiver AGC. */
-    gr::analog::simple_squelch_cc::sptr sql;        /*!< Squelch. */
-    gr::blocks::complex_to_float::sptr  demod_raw;  /*!< Raw I/Q passthrough. */
-    gr::blocks::complex_to_real::sptr   demod_ssb;  /*!< SSB demodulator. */
-    rx_demod_fm_sptr          demod_fm;   /*!< FM demodulator. */
-    rx_demod_am_sptr          demod_am;   /*!< AM demodulator. */
-    rx_demod_amsync_sptr      demod_amsync;   /*!< AM-Sync demodulator. */
-    resampler_ff_sptr         audio_rr0;  /*!< Audio resampler. */
-    resampler_ff_sptr         audio_rr1;  /*!< Audio resampler. */
-
-    gr::basic_block_sptr      demod;    // dummy pointer used for simplifying reconf
+    std::vector<cf32>  d_iq;
+    std::vector<cf32>  d_filtered;
+    std::vector<float> d_audio0;
+    std::vector<float> d_audio1;
 };
 
 #endif // NBRX_H

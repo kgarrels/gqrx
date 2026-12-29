@@ -23,17 +23,10 @@
 #ifndef RECEIVER_BASE_H
 #define RECEIVER_BASE_H
 
-#include <gnuradio/hier_block2.h>
-
-
-class receiver_base_cf;
-
-#if GNURADIO_VERSION < 0x030900
-typedef boost::shared_ptr<receiver_base_cf> receiver_base_cf_sptr;
-#else
-typedef std::shared_ptr<receiver_base_cf> receiver_base_cf_sptr;
-#endif
-
+#include <memory>
+#include <string>
+#include <vector>
+#include "dsp/core/firdes.h"
 
 /*! \brief Base class for receivers that output audio.
  *  \ingroup RX
@@ -42,18 +35,22 @@ typedef std::shared_ptr<receiver_base_cf> receiver_base_cf_sptr;
  * output audio (or other kind of float data).
  *
  */
-class receiver_base_cf : public gr::hier_block2
+class receiver_base_cf
 {
 
 public:
-    /*! \brief Public constructor.
-     *  \param src_name Descriptive name used in the constructor of gr::hier_block2
-     */
-    receiver_base_cf(std::string src_name);
-    virtual ~receiver_base_cf();
+    /*! \param name Descriptive name of the receiver type. */
+    explicit receiver_base_cf(std::string name) : d_name(std::move(name)) {}
+    virtual ~receiver_base_cf() {}
 
-    virtual bool start() = 0;
-    virtual bool stop() = 0;
+    const std::string &name() const { return d_name; }
+
+    /*! \brief Demodulate a block of samples.
+     *
+     * The number of audio samples varies between calls and can be 0.
+     */
+    virtual void process(const cf32 *in, size_t n, std::vector<float> &left,
+                         std::vector<float> &right) = 0;
 
     virtual void set_quad_rate(float quad_rate) = 0;
 
@@ -105,6 +102,8 @@ public:
     virtual void reset_rds_parser();
     virtual bool is_rds_decoder_active();
 
+private:
+    std::string d_name;
 };
 
 #endif // RECEIVER_BASE_H

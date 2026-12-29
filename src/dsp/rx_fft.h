@@ -23,187 +23,54 @@
 #ifndef RX_FFT_H
 #define RX_FFT_H
 
+#include <memory>
 #include <mutex>
-#include <gnuradio/sync_block.h>
-#include <gnuradio/fft/fft.h>
-#include <gnuradio/filter/firdes.h>       /* contains enum win_type */
-#include <gnuradio/gr_complex.h>
-#include <gnuradio/buffer.h>
-#if GNURADIO_VERSION >= 0x031000
-#include <gnuradio/buffer_reader.h>
-#endif
-#include <chrono>
-
+#include "dsp/core/buffers.h"
+#include "dsp/core/fft.h"
+#include "dsp/core/firdes.h"
 
 #define MAX_FFT_SIZE (1024 * 1024 * 4)
-#define AUDIO_BUFFER_SIZE 65536
 
-class rx_fft_c;
-class rx_fft_f;
-
-#if GNURADIO_VERSION < 0x030900
-typedef boost::shared_ptr<rx_fft_c> rx_fft_c_sptr;
-typedef boost::shared_ptr<rx_fft_f> rx_fft_f_sptr;
-#else
-typedef std::shared_ptr<rx_fft_c> rx_fft_c_sptr;
-typedef std::shared_ptr<rx_fft_f> rx_fft_f_sptr;
-#endif
-
-
-/*! \brief Return a shared_ptr to a new instance of rx_fft_c.
- *  \param fftsize The FFT size
- *  \param winttype The window type (see gnuradio/filter/firdes.h)
- *
- * This is effectively the public constructor. To avoid accidental use
- * of raw pointers, the rx_fft_c constructor is private.
- * make_rx_fft_c is the public interface for creating new instances.
- */
-rx_fft_c_sptr make_rx_fft_c(unsigned int fftsize=4096,
-                            double quad_rate=0,
-                            int wintype=gr::fft::window::WIN_HAMMING,
-                            bool normalize_energy = false);
-
-
-/*! \brief Block for computing complex FFT.
+/*! \brief Collect samples and compute their spectrum on request.
  *  \ingroup DSP
  *
- * This block is used to compute the FFT of the received spectrum.
- *
- * The samples are collected in a circular buffer with size FFT_SIZE.
- * When the GUI asks for a new set of FFT data via get_fft_data() an FFT
- * will be performed on the data stored in the circular buffer - assuming
- * of course that the buffer contains at least fftsize samples.
- *
- * \note Uses code from qtgui_sink_c
+ * The receiver thread only stores samples. The FFT is computed by the thread
+ * calling get_fft_data(), normally the GUI, using the latest samples.
  */
-class rx_fft_c : public gr::sync_block
+template <class T, class FFT> class rx_fft
 {
-    friend rx_fft_c_sptr make_rx_fft_c(unsigned int fftsize, double quad_rate,
-                                       int wintype, bool normalize_energy);
-
-protected:
-    rx_fft_c(unsigned int fftsize=4096,
-             double quad_rate=0,
-             int wintype=gr::fft::window::WIN_HAMMING,
-             bool normalize_energy = false);
-
 public:
-    ~rx_fft_c();
+    rx_fft(unsigned int fftsize, int wintype);
 
-    int work(int noutput_items,
-             gr_vector_const_void_star &input_items,
-             gr_vector_void_star &output_items);
+    void process(const T *in, size_t n);
 
-    int get_fft_data(float* fftPoints);
+    /*! \brief Get the squared magnitudes with zero frequency in the middle.
+     *  \param fftPoints Buffer with room for fft_size() values.
+     *  \return 0 if successful, -1 if there are not enough samples yet.
+     */
+    int  get_fft_data(float *fftPoints);
 
     void set_window_type(int wintype, bool normalize_energy);
-    int  get_window_type() const { return d_wintype; }
-
     void set_fft_size(unsigned int fftsize);
-    void set_quad_rate(double quad_rate);
-    unsigned int fft_size() const {return d_fftsize;}
+    unsigned int fft_size() const { return d_fftsize; }
+
+    /*! \brief Forget old samples, e.g. because the sample rate has changed. */
+    void reset();
 
 private:
-    unsigned int d_fftsize;   /*! Current FFT size. */
-    unsigned int d_startup_samples;
-    double       d_quadrate;
-    int          d_wintype;   /*! Current window type. */
-    bool         d_normalize_energy;
-
-    std::mutex   d_in_mutex;   /*! Used to lock input buffer. */
-
-#if GNURADIO_VERSION < 0x030900
-    gr::fft::fft_complex    *d_fft;    /*! FFT object. */
-#else
-    gr::fft::fft_complex_fwd *d_fft;   /*! FFT object. */
-#endif
-    std::vector<float>  d_window; /*! FFT window taps. */
-
-    gr::buffer_sptr d_writer;
-    gr::buffer_reader_sptr d_reader;
-    std::chrono::time_point<std::chrono::steady_clock> d_lasttime;
-
-    void apply_window(unsigned int size);
     void update_window();
+
+    unsigned int d_fftsize;
+    int          d_wintype;
+    bool         d_normalize_energy;
+    std::unique_ptr<FFT> d_fft;
+    std::vector<float>   d_window;
+
+    std::mutex       d_mutex;   /*!< Protects d_buffer. */
+    latest_buffer<T> d_buffer;
 };
 
-
-/*! \brief Return a shared_ptr to a new instance of rx_fft_f.
- *  \param fftsize The FFT size
- *  \param winttype The window type (see gnuradio/filter/firdes.h)
- *
- * This is effectively the public constructor. To avoid accidental use
- * of raw pointers, the rx_fft_f constructor is private.
- * make_rx_fft_f is the public interface for creating new instances.
- */
-rx_fft_f_sptr make_rx_fft_f(unsigned int fftsize=1024,
-                            double audio_rate=48000,
-                            int wintype=gr::fft::window::WIN_HAMMING,
-                            bool normalize_energy = false);
-
-
-/*! \brief Block for computing real FFT.
- *  \ingroup DSP
- *
- * This block is used to compute the FFT of the audio spectrum or anything
- * else where real FFT is useful.
- *
- * The samples are collected in a circular buffer with size FFT_SIZE.
- * When the GUI asks for a new set of FFT data using get_fft_data() an FFT
- * will be performed on the data stored in the circular buffer - assuming
- * that the buffer contains at least fftsize samples.
- *
- * \note Uses code from qtgui_sink_f
- */
-class rx_fft_f : public gr::sync_block
-{
-    friend rx_fft_f_sptr make_rx_fft_f(unsigned int fftsize, double audio_rate,
-                                       int wintype, bool normalize_energy);
-
-protected:
-    rx_fft_f(unsigned int fftsize=1024,
-             double audio_rate=48000,
-             int wintype=gr::fft::window::WIN_HAMMING,
-             bool normalize_energy = false);
-
-public:
-    ~rx_fft_f();
-
-    int work(int noutput_items,
-             gr_vector_const_void_star &input_items,
-             gr_vector_void_star &output_items);
-
-    int get_fft_data(float* fftPoints);
-
-    void set_window_type(int wintype, bool normalize_energy);
-    int  get_window_type() const { return d_wintype; }
-
-    void set_fft_size(unsigned int fftsize);
-    unsigned int fft_size() const {return d_fftsize;}
-
-private:
-    unsigned int d_fftsize;   /*! Current FFT size. */
-    unsigned int d_startup_samples;
-    double       d_audiorate;
-    int          d_wintype;   /*! Current window type. */
-    bool         d_normalize_energy;
-
-    std::mutex   d_in_mutex;   /*! Used to lock input buffer. */
-
-#if GNURADIO_VERSION < 0x030900
-    gr::fft::fft_complex    *d_fft;    /*! FFT object. */
-#else
-    gr::fft::fft_complex_fwd *d_fft;   /*! FFT object. */
-#endif
-    std::vector<float>  d_window; /*! FFT window taps. */
-
-    gr::buffer_sptr d_writer;
-    gr::buffer_reader_sptr d_reader;
-    std::chrono::time_point<std::chrono::steady_clock> d_lasttime;
-
-    void apply_window(unsigned int size);
-    void update_window();
-};
-
+typedef rx_fft<cf32, fft_c2c>  rx_fft_c;    /*!< FFT of the received spectrum. */
+typedef rx_fft<float, fft_r2c> rx_fft_f;    /*!< FFT of the audio. */
 
 #endif /* RX_FFT_H */

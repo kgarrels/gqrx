@@ -5,6 +5,7 @@
 /build-release/
 /build-rigsync/
 /xcode/
+/build-xcode/
 /*.AppImage
 /*.dmg
 /AppDir/

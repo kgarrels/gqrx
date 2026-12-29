@@ -21,14 +21,10 @@
  * the Free Software Foundation, Inc., 51 Franklin Street,
  * Boston, MA 02110-1301, USA.
  */
-#include <cstdio>
-#include <vector>
+#include <stdexcept>
 
-#include <gnuradio/hier_block2.h>
-#include <gnuradio/io_signature.h>
-
-#include "fir_decim.h"
-#include "fir_decim_coef.h"
+#include "dsp/filter/fir_decim.h"
+#include "dsp/filter/fir_decim_coef.h"
 
 struct decimation_stage
 {
@@ -91,41 +87,18 @@ static const decimation_stage decimation_stages[] =
     }
 };
 
-fir_decim_cc_sptr make_fir_decim_cc(unsigned int decim)
-{
-    return gnuradio::get_initial_sptr(new fir_decim_cc(decim));
-}
-
 fir_decim_cc::fir_decim_cc(unsigned int decim)
-    : gr::hier_block2("fir_decim_cc",
-          gr::io_signature::make(1, 1, sizeof(gr_complex)),
-          gr::io_signature::make(1, 1, sizeof(gr_complex)))
 {
-    std::vector<float>  taps;
-    int this_stage = 0;
     int index = decimation_stage_count - 1;
 
-    std::cout << "Decimation: " << decim << std::endl;
     while (decim > 1 && index >= 0)
     {
-        const decimation_stage  *stage = &decimation_stages[index];
+        const decimation_stage *stage = &decimation_stages[index];
 
         if (decim % stage->decimation == 0)
         {
-            this_stage++;
-            taps.assign(stage->kernel, stage->kernel + stage->length);
-            if (this_stage == 1)
-                fir1 = gr::filter::fir_filter_ccf::make(stage->ratio, taps);
-            else if (this_stage == 2)
-                fir2 = gr::filter::fir_filter_ccf::make(stage->ratio, taps);
-            else if (this_stage == 3)  // NB: currently max 2 stages
-                fir3 = gr::filter::fir_filter_ccf::make(stage->ratio, taps);
-            else
-                std::cout << "  Too many decimation stages: " << this_stage
-                          << std::endl;
-
-            std::cout << "  stage: " << this_stage << "  ratio: " << stage->ratio
-                      << std::endl;
+            d_stages.emplace_back(stage->ratio,
+                std::vector<float>(stage->kernel, stage->kernel + stage->length));
             decim /= stage->ratio;
         }
         else
@@ -134,27 +107,16 @@ fir_decim_cc::fir_decim_cc(unsigned int decim)
         }
     }
 
-    if (this_stage == 1)
-    {
-        connect(self(), 0, fir1, 0);
-        connect(fir1, 0, self(), 0);
-    }
-    else if (this_stage == 2)
-    {
-        connect(self(), 0, fir1, 0);
-        connect(fir1, 0, fir2, 0);
-        connect(fir2, 0, self(), 0);
-    }
-    else
-    {
-        connect(self(), 0, fir1, 0);
-        connect(fir1, 0, fir2, 0);
-        connect(fir2, 0, fir3, 0);
-        connect(fir3, 0, self(), 0);
-    }
+    if (decim != 1 || d_stages.empty())
+        throw std::range_error("unsupported input decimation");
 }
 
-fir_decim_cc::~fir_decim_cc()
+void fir_decim_cc::process(const cf32 *in, size_t n, std::vector<cf32> &out)
 {
-
+    d_stages[0].process(in, n, out);
+    for (size_t i = 1; i < d_stages.size(); i++)
+    {
+        d_tmp.swap(out);
+        d_stages[i].process(d_tmp.data(), d_tmp.size(), out);
+    }
 }

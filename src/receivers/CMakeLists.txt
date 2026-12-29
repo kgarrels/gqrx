@@ -1,6 +1,6 @@
 #######################################################################################################################
-# Add the source files to SRCS_LIST
-add_source_files(SRCS_LIST
+# Add the source files to ENGINE_SRCS_LIST
+add_source_files(ENGINE_SRCS_LIST
 	nbrx.cpp
 	nbrx.h
 	receiver_base.cpp
