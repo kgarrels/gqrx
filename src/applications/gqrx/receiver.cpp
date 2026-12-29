@@ -20,10 +20,13 @@
  * the Free Software Foundation, Inc., 51 Franklin Street,
  * Boston, MA 02110-1301, USA.
  */
+#include <algorithm>
 #include <cmath>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <sstream>
+#include <stdexcept>
 #include <QDebug>
 
 #include <gnuradio/prefs.h>
@@ -496,6 +499,27 @@ void receiver::set_antenna(const std::string &antenna)
     }
 }
 
+/** Return the rate within the given ranges that is closest to rate. */
+static double nearest_supported_rate(const SoapySDR::RangeList &ranges, double rate)
+{
+    double best = rate;
+    double best_dist = std::numeric_limits<double>::infinity();
+
+    for (const auto &range : ranges)
+    {
+        const double candidate = std::min(std::max(rate, range.minimum()),
+                                          range.maximum());
+        const double dist = std::abs(candidate - rate);
+        if (dist < best_dist)
+        {
+            best = candidate;
+            best_dist = dist;
+        }
+    }
+
+    return best;
+}
+
 /**
  * @brief Set new input sample rate.
  * @param rate The desired input rate
@@ -517,7 +541,22 @@ double receiver::set_input_rate(double rate)
     {
         if (soapy_src)
         {
-            soapy_src->set_sample_rate(0, rate);
+            try
+            {
+                soapy_src->set_sample_rate(0, rate);
+            }
+            catch (const std::invalid_argument &e)
+            {
+                // gr-soapy rejects rates the device does not list. This also
+                // happens for the initial rate reported by some drivers, e.g.
+                // SoapyAirspy reports 3 Msps even if the device is an R2.
+                const double supported = nearest_supported_rate(
+                    soapy_src->get_sample_rate_range(0), rate);
+                std::cerr << e.what() << std::endl
+                          << "Using sample rate " << supported << " instead."
+                          << std::endl;
+                soapy_src->set_sample_rate(0, supported);
+            }
             d_input_rate = soapy_src->get_sample_rate(0);
         }
         else
@@ -528,8 +567,9 @@ double receiver::set_input_rate(double rate)
             d_input_rate = rate;
         }
     }
-    catch (std::runtime_error &e)
+    catch (const std::exception &e)
     {
+        std::cerr << "Failed to set sample rate: " << e.what() << std::endl;
         d_input_rate = 0;
     }
 
