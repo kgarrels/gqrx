@@ -31,9 +31,8 @@
  */
 
 #include <cmath>
-#include <QDebug>
+#include <QLoggingCategory>
 #include "meter.h"
-#include "plotter.h"    // for m_Noisefloor
 
 Q_LOGGING_CATEGORY(meter, "meter")
 
@@ -44,8 +43,14 @@ Q_LOGGING_CATEGORY(meter, "meter")
 #define CTRL_XAXIS_HEGHT 0.4    // vertical position of horizontal axis
 #define CTRL_NEEDLE_TOP 0.4     // vertical position of top of needle triangle
 
-#define MIN_DB -100.0f
-#define MAX_DB +0.0f
+// scale; 0 dB is the top of the plotter's y-axis
+#define MIN_DB -30.0f
+#define MAX_DB +20.0f
+#define TICK_DB 5           // distance of the tic lines
+#define TICKS_PER_LABEL 2   // every 2nd tic line is a major one with a label
+
+// level before the first measurement [dBFS]
+#define NO_LEVEL_DB -200.0f
 
 #define ALPHA_DECAY         0.5f
 #define ALPHA_RISE          0.5f
@@ -56,7 +61,11 @@ CMeter::CMeter(QWidget *parent) : QFrame(parent)
 {
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
-    m_dBFS = MIN_DB;
+    m_dBFS = NO_LEVEL_DB;
+    m_dBFSPeak = NO_LEVEL_DB;
+    m_NoiseFloor = NO_LEVEL_DB;
+    m_NoiseFloorCorrection = 0.0f;
+    m_FullScale = 0.0f;
     m_Sql = -150.0;
     m_font = QFont("Arial");
 }
@@ -75,31 +84,40 @@ QSize CMeter::sizeHint() const
     return QSize(100, 30);
 }
 
-void CMeter::setLevel(float dbfs, float noisefloor)
+void CMeter::setRange(float min, float max)
+{
+    if (min == m_NoiseFloor && max == m_FullScale)
+        return;
+
+    m_NoiseFloor = min;
+    m_FullScale = max;
+    update();
+}
+
+void CMeter::setLevel(float dbfs)
 {
     const float old = m_dBFS;
-    
-    if (dbfs < MIN_DB)
-        dbfs = MIN_DB;
-    else if (dbfs > MAX_DB)
-        dbfs = MAX_DB;
-    
+    const float oldPeak = m_dBFSPeak;
+
+    // Do not limit the level here: the range of the scale can change
     float alpha  = dbfs < m_dBFS ? ALPHA_DECAY : ALPHA_RISE;
     float alphaPeak  = dbfs < m_dBFSPeak ? ALPHA_PEAK_DECAY : ALPHA_PEAK_RISE;
     m_dBFS -= alpha * (m_dBFS - dbfs);
     m_dBFSPeak -= alphaPeak * (m_dBFSPeak - dbfs);
 
-    m_Noisefloor = noisefloor;
-    // only redraw when the label needs to change
-    if (qRound(m_dBFS * 10) != qRound(old * 10))
+    // only redraw when the bar or the label needs to change
+    if (qRound(m_dBFS * 10) != qRound(old * 10) ||
+        qRound(m_dBFSPeak * 10) != qRound(oldPeak * 10))
     {
         update();
     }
 }
-    
 
 void CMeter::setSqlLevel(float dbfs)
 {
+    if (dbfs == (float)m_Sql)
+        return;
+
     m_Sql = dbfs;
     update();
 }
@@ -121,7 +139,12 @@ void CMeter::draw(QPainter &painter)
     qreal ht = (qreal) height() * CTRL_NEEDLE_TOP;
     qreal pixperdb = (width() - 2 * CTRL_MARGIN * width()) / (qreal)(MAX_DB - MIN_DB);
 
-    if (m_dBFS > MIN_DB)
+    // levels on the scale of the meter
+    const float level = m_dBFS - m_FullScale;
+    const float peak = m_dBFSPeak - m_FullScale;
+    const float sql = (float)m_Sql - m_FullScale;
+
+    if (level > MIN_DB)
     {
         QColor color(0, 190, 0, 255);
         QPen pen(color);
@@ -129,24 +152,17 @@ void CMeter::draw(QPainter &painter)
         painter.setPen(pen);
         painter.setBrush(QBrush(color));
 
-        painter.drawRect(QRectF(marg, ht + 2, (qreal)(std::min(m_dBFS, MAX_DB) - MIN_DB) * pixperdb, 4));
+        painter.drawRect(QRectF(marg, ht + 2, (qreal)(std::min(level, MAX_DB) - MIN_DB) * pixperdb, 4));
 
         // draw peak level
-        qreal x = marg + (qreal)(m_dBFSPeak - MIN_DB) * pixperdb;
+        qreal x = marg + (qreal)(qBound(MIN_DB, peak, MAX_DB) - MIN_DB) * pixperdb;
         painter.setPen(QPen(Qt::green, 1, Qt::SolidLine));             
         painter.drawLine(QLineF(x, hline+2, x, hline+6));
     }
 
-    if (m_Sql > MIN_DB)
+    if (sql > MIN_DB)
     {
-        qreal x = marg + (qreal)(m_Sql - MIN_DB) * pixperdb;
-        painter.setPen(QPen(Qt::yellow, 1, Qt::SolidLine));
-        painter.drawLine(QLineF(x, hline, x, hline + 8));
-    }
-
-    if (m_Sql > MIN_DB)
-    {
-        qreal x = marg + (qreal)(m_Sql - MIN_DB) * pixperdb;
+        qreal x = marg + (qreal)(std::min(sql, MAX_DB) - MIN_DB) * pixperdb;
         painter.setPen(QPen(Qt::yellow, 1, Qt::SolidLine));
         painter.drawLine(QLineF(x, hline, x, hline + 8));
     }
@@ -158,8 +174,8 @@ void CMeter::draw(QPainter &painter)
 
     //painter.drawText(marg, height() - 2, QString::number((double)m_dBFS, 'f', 1) + " dBFS" );
     
-    // calculate SNR by using signalPeak and noisefloor
-    painter.drawText(marg, height() - 2, QString::number(m_dBFSPeak - m_Noisefloor - m_NoisefloorCorrection, 'f', 1) + " dB SN" );
+    // signal level above the noise floor
+    painter.drawText(marg, height() - 2, QString::number((double)(m_dBFSPeak - m_NoiseFloor - m_NoiseFloorCorrection), 'f', 1) + " dB SN" );
 }
 
 // Called to draw an overlay bitmap containing items that
@@ -176,30 +192,36 @@ void CMeter::drawOverlay(QPainter &painter)
     painter.drawLine(QLineF(marg, hline, hstop, hline));        // top line
     painter.drawLine(QLineF(marg, hline+8, hstop, hline+8));    // bottom line
     qreal xpos = marg;
-    for (int x = 0; x <= 10; x++) {
-        if (x & 1)
+    const int ticks = (int)(MAX_DB - MIN_DB) / TICK_DB;
+    for (int x = 0; x <= ticks; x++) {
+        if (x % TICKS_PER_LABEL)
             //minor tics
             painter.drawLine(QLineF(xpos, minstart, xpos, hline));
         else
             painter.drawLine(QLineF(xpos, majstart, xpos, hline));
-        xpos += (hstop-marg) / 10.0;
+        xpos += (hstop-marg) / ticks;
     }
 
     // draw scale text
     m_font.setPixelSize(height() / 4);
     painter.setFont(m_font);
-    qreal rwidth = (hstop - marg) / 5.0;
+    qreal rwidth = (hstop - marg) * TICKS_PER_LABEL / ticks;
     QRectF rect(marg - rwidth / 2, 0, rwidth, majstart);
 
-    for (int x = MIN_DB; x <= MAX_DB; x += 20)
+    for (int x = MIN_DB; x <= MAX_DB; x += TICK_DB * TICKS_PER_LABEL)
     {
-        painter.drawText(rect, Qt::AlignHCenter|Qt::AlignVCenter, QString::number(x));
+        painter.drawText(rect, Qt::AlignHCenter|Qt::AlignVCenter, (x > 0 ? "+" : "") + QString::number(x));
         rect.translate(rwidth, 0);
     }
 }
 
-void CMeter::mousePressEvent(QMouseEvent *event)
+/** Set SN to 0 for the current level. Click when tuned to a spot without a signal. */
+void CMeter::mousePressEvent(QMouseEvent *)
 {
-    m_NoisefloorCorrection = m_dBFSPeak - m_Noisefloor ;
-    qCDebug(meter) << "noisefloor correction: " << m_NoisefloorCorrection;
+    if (m_dBFSPeak <= NO_LEVEL_DB)
+        return;     // nothing measured yet
+
+    m_NoiseFloorCorrection = m_dBFSPeak - m_NoiseFloor;
+    qCDebug(meter) << "noisefloor correction: " << m_NoiseFloorCorrection;
+    update();
 }

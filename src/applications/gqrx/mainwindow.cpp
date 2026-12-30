@@ -21,6 +21,7 @@
  * the Free Software Foundation, Inc., 51 Franklin Street,
  * Boston, MA 02110-1301, USA.
  */
+#include <cmath>
 #include <string>
 #include <vector>
 #include <volk/volk.h>
@@ -1499,7 +1500,7 @@ void MainWindow::setNoiseBlanker(int nbid, bool on, float threshold)
 void MainWindow::setSqlLevel(double level_db)
 {
     rx->set_sql_level(level_db);
-    ui->sMeter->setSqlLevel(level_db);
+    ui->sMeter->setSqlLevel((float)level_db - ui->plotter->getFilterNoiseGain());
 }
 
 /**
@@ -1523,7 +1524,14 @@ void MainWindow::meterTimeout()
 
     level = rx->get_signal_pwr();
     
-    ui->sMeter->setLevel(level, ui->plotter->m_autoRange_noiseFloor);
+    ui->sMeter->setRange(ui->plotter->getPandapterMinDbfs(), ui->plotter->getPandapterMaxDbfs());
+
+    // Show the level that can be seen in the plot. The signal power is higher,
+    // because it includes the noise of all FFT bins in the filter.
+    const float noiseGain = ui->plotter->getFilterNoiseGain();
+    const float peak = ui->plotter->getFilterPeakDbfs();
+    ui->sMeter->setLevel(std::isnan(peak) ? level - noiseGain : peak);
+    ui->sMeter->setSqlLevel((float)uiDockRxOpt->getSqlLevel() - noiseGain);
     remote->setSignalLevel(level);
     remote->setNoisefloor(ui->plotter->m_autoRange_noiseFloor);
 }

@@ -1878,6 +1878,57 @@ void CPlotter::setRunningState(bool running)
     m_Running = running;
 }
 
+/** Factor to convert power relative to full scale to the selected plot scale. */
+float CPlotter::plotScaleFactor() const
+{
+    // For dBFS, define full scale as peak (not RMS). A 1.0 FS peak sine wave
+    // is 0 dBFS.
+    float factor = 1.0f;
+
+    // For V, convert peak to RMS (/2). 1V peak corresponds to -3.01 dBV (RMS
+    // value is 0.707 * peak).
+    if (m_PlotScale == PLOT_SCALE_DBV)
+        factor *= 1.0f / 2.0f;
+
+    // For dBm, the scale is interpreted as V. A 1V peak sine corresponds to
+    // 10mW, or 10 dBm. The factor of 2 converts Vpeak to Vrms.
+    else if (m_PlotScale == PLOT_SCALE_DBMW50)
+        factor *= 1000.0f / (2.0f * 50.0f);
+
+    // For units of /Hz, rescale by 1/RBW. For V, this results in /sqrt(Hz), and is
+    // used for noise spectral density.
+    if (m_PlotPerHz && m_PlotScale != PLOT_SCALE_DBFS && m_fftDataSize > 0)
+        factor *= (float)m_fftDataSize / (float)m_SampleFreq;
+
+    return factor;
+}
+
+/** Highest level of the plotted spectrum in the demodulator filter [dBFS], NAN if there is none. */
+float CPlotter::getFilterPeakDbfs() const
+{
+    if (!m_IIRValid || !(m_Running || m_DragPaused))
+        return NAN;
+
+    // The center of the spectrum is bin size / 2; the Nyquist bin 0 is not used
+    const double binsPerHz = (double)m_fftDataSize / (double)m_SampleFreq;
+    const double center = (double)getFilterOffset() * binsPerHz + m_fftDataSize / 2.0;
+    const int first = std::max(1, qRound(center + m_DemodLowCutFreq * binsPerHz));
+    const int last = std::min(m_fftDataSize - 1, qRound(center + m_DemodHiCutFreq * binsPerHz));
+    if (first > last)
+        return NAN;
+
+    const float peak = *std::max_element(m_fftIIR.begin() + first, m_fftIIR.begin() + last + 1);
+    return 10.0f * log10f(peak) - plotScaleOffset();
+}
+
+/** Noise power in the demodulator filter relative to the noise in one FFT bin [dB]. */
+float CPlotter::getFilterNoiseGain() const
+{
+    if (m_fftDataSize <= 0)
+        return 0.0f;
+    return 10.0f * log10f(std::max(1.0f, (float)getFilterBw() * (float)m_fftDataSize / m_SampleFreq));
+}
+
 /**
  * Set new FFT data.
  * @param fftData Pointer to the new FFT data (same data for pandapter and waterfall).
@@ -1914,26 +1965,7 @@ void CPlotter::setNewFftData(const float *fftData, int size)
             zoomStepX(currentZoom / maxZoom, qRound((qreal)m_Size.width() * m_DPR / 2.0));
     }
 
-    // For dBFS, define full scale as peak (not RMS). A 1.0 FS peak sine wave
-    // is 0 dBFS.
-    float _pwr_scale = 1.0f / ((float)size * (float)size);
-
-    // For V, convert peak to RMS (/2). 1V peak corresponds to -3.01 dBV (RMS
-    // value is 0.707 * peak).
-    if (m_PlotScale == PLOT_SCALE_DBV)
-        _pwr_scale *= 1.0f / 2.0f;
-
-    // For dBm, the scale is interpreted as V. A 1V peak sine corresponds to
-    // 10mW, or 10 dBm. The factor of 2 converts Vpeak to Vrms.
-    else if (m_PlotScale == PLOT_SCALE_DBMW50)
-        _pwr_scale *= 1000.0f / (2.0f * 50.0f);
-
-    // For units of /Hz, rescale by 1/RBW. For V, this results in /sqrt(Hz), and is
-    // used for noise spectral density.
-    if (m_PlotPerHz && m_PlotScale != PLOT_SCALE_DBFS)
-        _pwr_scale *= (float)size / (float)m_SampleFreq;
-
-    const float pwr_scale = _pwr_scale;
+    const float pwr_scale = plotScaleFactor() / ((float)size * (float)size);
     for (int i = 0; i < size; ++i)
         m_fftData[i] = std::max(fftData[i] * pwr_scale, fmin);
 

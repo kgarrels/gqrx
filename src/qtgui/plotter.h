@@ -151,6 +151,12 @@ public:
         WATERFALL_MODE_SYNC = 2
     };
 
+    /* Limits of the y-axis, converted from the selected plot scale to dBFS */
+    float   getPandapterMinDbfs() const { return m_PandMindB - plotScaleOffset(); }
+    float   getPandapterMaxDbfs() const { return m_PandMaxdB - plotScaleOffset(); }
+    float   getFilterPeakDbfs() const;
+    float   getFilterNoiseGain() const;
+
     float   m_autoRange_noiseFloor = 0.0f;  // noise floor for auto range
     float   m_autoRange_minAvg = 0.0f;      // moving average of the lowest bins
     std::vector<float> m_autoRangeBuf;      // scratch buffer for noise floor detection
@@ -344,6 +350,8 @@ private:
     qreal       m_ClickResolution;
     qreal       m_FilterClickResolution;
     ePlotMode   m_PlotMode;
+    float       plotScaleFactor() const;
+    float       plotScaleOffset() const { return 10.0f * log10f(plotScaleFactor()); }
     ePlotScale  m_PlotScale;
     bool        m_PlotPerHz;
     eWaterfallMode m_WaterfallMode;

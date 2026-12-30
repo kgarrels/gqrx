@@ -7,6 +7,7 @@
    CHANGED: Use PortAudio for audio output on all systems.
    REMOVED: rtl_tcp input and FUNcube Dongle control.
      FIXED: Use default FFT plot & waterfall ranges when settings are invalid.
+     FIXED: S-meter scale and signal to noise ratio follow the range of the FFT plot.
 
 
     2.17.7: Released May 27, 2025

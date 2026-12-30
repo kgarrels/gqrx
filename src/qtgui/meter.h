@@ -46,24 +46,25 @@ public:
     QSize sizeHint() const;
 
 public slots:
-    void setLevel(float dbfs, float noisefloor);
+    /** Set limits of the plotter's y-axis [dBFS]. The maximum is 0 dB on the
+     *  meter; the minimum is the noise floor for the signal to noise ratio. */
+    void setRange(float min, float max);
+    void setLevel(float dbfs);
     void setSqlLevel(float dbfs);
 
 protected:
     void paintEvent(QPaintEvent *event);
     void mousePressEvent(QMouseEvent *event);
 
-
 private:
     void draw(QPainter &painter);
     void drawOverlay(QPainter &painter);
 
-    qreal   m_dBFSPeak=0;
-    qreal   m_SiglevelPeak;
-    qreal   m_Siglevel;
-    float   m_dBFS;
+    float   m_dBFS;         // smoothed level
+    float   m_dBFSPeak;     // level with fast attack and slow decay
+    float   m_NoiseFloor;   // bottom of the plotter's y-axis [dBFS]
+    float   m_NoiseFloorCorrection; // set by a click on the meter, so that SN is 0 [dB]
+    float   m_FullScale;    // top of the plotter's y-axis [dBFS]
     QFont   m_font;
-    float   m_Noisefloor=0;
-    float   m_NoisefloorCorrection=26;  // correction for fft size/sample rate -> 7Hz RBW to 2800Hz demod BW
     qreal   m_Sql;
 };
