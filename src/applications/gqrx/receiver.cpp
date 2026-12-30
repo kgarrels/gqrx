@@ -78,7 +78,6 @@ receiver::receiver(const std::string input_device,
     if (src->get_sample_rate() > 0.0)
         d_input_rate = src->get_sample_rate();
 
-    fft_nb.set_nb2_on(true);
     rx.reset(new nbrx((float)d_input_rate, (float)d_audio_rate));
     update_rates();
     set_input_decim(decimation);
@@ -940,7 +939,14 @@ receiver::status receiver::set_demod(rx_demod demod, bool force)
     }
 
     if (chain == RX_CHAIN_NBRX && rx->name() != "NBRX")
+    {
         rx.reset(new nbrx((float)d_quad_rate, (float)d_audio_rate));
+        // the noise blankers of the receiver and the FFT are switched together
+        rx->set_nb_on(1, fft_nb.get_nb1_on());
+        rx->set_nb_on(2, fft_nb.get_nb2_on());
+        rx->set_nb_threshold(1, fft_nb.get_threshold1());
+        rx->set_nb_threshold(2, fft_nb.get_threshold2());
+    }
     else if (chain == RX_CHAIN_WFMRX && rx->name() != "WFMRX")
         rx.reset(new wfmrx((float)d_quad_rate, (float)d_audio_rate));
     if (chain != RX_CHAIN_NONE)

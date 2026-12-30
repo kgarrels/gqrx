@@ -47,6 +47,8 @@ public:
     bool get_nb2_on() { return d_nb2_on; }
     void set_threshold1(float threshold);
     void set_threshold2(float threshold);
+    float get_threshold1() { return d_thld_nb1; }
+    float get_threshold2() { return d_thld_nb2; }
 
 private:
     void process_nb1(cf32 *buf, int num);
