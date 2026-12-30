@@ -134,6 +134,81 @@ Structure of the source code
 - `tests`: tests using synthetic signals; `build/tests/benchmark` measures speed
 
 
+Comparison with the GNU Radio version
+-------------------------------------
+
+This compares `no-gnuradio` (62f96f80) with its parent on `rig-sync`
+(77400dfc), which still uses GNU Radio. Measured in December 2026 on an Apple
+M2 Pro, release builds, without the GUI and without audio output unless noted.
+
+**Source code.** Lines are without comments and blank lines. Complexity is the
+cyclomatic complexity, counted approximately with a small script.
+
+|                                    | GNU Radio | no-gnuradio |
+|------------------------------------|-----------|-------------|
+| Lines in `src`                     | 28491     | 27530       |
+| Lines in the receiver class        | 1428      | 1075        |
+| Lines in tests                     | 0         | 680         |
+| Complexity of `src`, total         | 3813      | 3927        |
+| Complexity of `src`, per function  | 2.87      | 2.85        |
+
+The receiver class is simpler, but filters, resampler, RDS synchronization and
+device input are now maintained here. PulseAudio and the native macOS audio
+device list were removed.
+
+**I/Q file playback in real time.** CPU instructions per input sample:
+
+| Mode               | Rate     | GNU Radio | no-gnuradio |
+|--------------------|----------|-----------|-------------|
+| NFM                | 2.4 Msps | 230       | 163         |
+| CW                 | 2.4 Msps | 429       | 162         |
+| WFM stereo and RDS | 2.4 Msps | 416       | 232         |
+| NFM                | 20 Msps  | 130       | 86          |
+| CW                 | 20 Msps  | 154       | 86          |
+| WFM stereo and RDS | 20 Msps  | 152       | 96          |
+
+There are 3 threads instead of 32 to 56, and 20 to 90 MB of memory are used
+instead of about 100 MB. All signal processing runs in one thread, which
+limits the maximum speed: 56 to 111 Msps, compared to 37 to 97 Msps with GNU
+Radio, which uses 2 to 6 cores for that. GNU Radio is faster in some modes,
+e.g. 87 instead of 56 Msps for WFM stereo with RDS and settings for 2.4 Msps.
+
+**SDR hardware.** Both versions were tested with an Airspy (2.5 and 10 Msps)
+and an Airspy HF+ (192 to 1475 ksps):
+
+|                                         | GNU Radio | no-gnuradio |
+|-----------------------------------------|-----------|-------------|
+| All tested sample rates are correct     | yes       | yes         |
+| Tuning, gain, restart, reopening        | ok        | ok          |
+| FM broadcast with RDS, both devices     | ok        | ok          |
+| Instructions per sample, Airspy 10 Msps | 267       | 207         |
+| Instructions per sample, HF+ 768 ksps   | 918       | 503         |
+
+FM station levels were the same within 1 dB. The HF+ needs about 1 second,
+once 1.8 seconds, to deliver samples after most rate changes. Without gqrx,
+using only SoapySDR, it takes up to 1.1 seconds.
+With GNU Radio, the GUI can not tune the HF+ above 31 MHz, because it uses only
+the first frequency range of the device.
+
+**Energy impact.** Measured with the complete application, i.e. with GUI and
+audio output, and SDR hardware. Average of three runs of 4 to 5 seconds:
+
+|                                               | GNU Radio | no-gnuradio |
+|-----------------------------------------------|-----------|-------------|
+| Airspy 10 Msps, WFM stereo and RDS: impact    | 73        | 49          |
+| Airspy 10 Msps, WFM stereo and RDS: CPU power | 998 mW    | 797 mW      |
+| Airspy HF+ 768 ksps, AM: impact               | 31        | 29          |
+| Airspy HF+ 768 ksps, AM: CPU power            | 184 mW    | 231 mW      |
+
+"Impact" is the POWER column of `top`. In these runs it was practically the
+same as the CPU usage in percent, so it does not show if efficiency or
+performance cores are used. "CPU power" is the energy that macOS assigns to the
+process, divided by the time. At high sample rates no-gnuradio needs about 20%
+less power. At low rates the difference is small and in favor of GNU Radio: its
+threads ran more on efficiency cores, and the values for no-gnuradio varied
+from 195 to 253 mW. Long-term operation was not compared.
+
+
 Debugging
 ---------
 

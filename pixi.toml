@@ -13,6 +13,10 @@ build = { cmd = "cmake --build build", depends-on = ["configure"] }
 test = { cmd = "ctest --test-dir build --output-on-failure -j 4", depends-on = ["build"] }
 run = { cmd = "./build/src/gqrx", depends-on = ["build"] }
 
+[activation.env]
+# The default search path of the SoapySDR package is broken after installation
+SOAPY_SDR_PLUGIN_PATH = "$CONDA_PREFIX/lib/SoapySDR/modules0.8"
+
 [dependencies]
 cmake = ">=4.5.1,<5"
 ninja = "*"
