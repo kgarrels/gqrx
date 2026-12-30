@@ -26,6 +26,7 @@
 #include <QDir>
 #include <QDebug>
 #include "afsk1200win.h"
+#include "applications/gqrx/version.h"
 #include "ui_afsk1200win.h"
 
 
@@ -130,6 +131,6 @@ void Afsk1200Win::on_actionInfo_triggered()
                           "It can decode AX.25 packets and displays the decoded packets in a text view.</p>"
                           "<p>The decoder is based on Qtmm, which is available for Linux, Mac and Windows "
                           "at <a href='https://sourceforge.net/projects/qtmm/'>https://sourceforge.net/projects/qtmm/</a>.</p>"
-                          ).arg(VERSION));
+                          ).arg(version_string));
 
 }

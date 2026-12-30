@@ -78,6 +78,17 @@ endif(WIN32)
 add_executable(${PROJECT_NAME} ${${PROJECT_NAME}_SOURCE} ${UIS_HDRS} ${RESOURCES_LIST})
 target_link_libraries(${PROJECT_NAME} gqrx-engine)
 
+# Date, time and type of the build, updated each time and not only by CMake runs
+set(BUILD_TIME_DIR ${CMAKE_CURRENT_BINARY_DIR}/build_time)
+add_custom_target(build_time
+    COMMAND ${CMAKE_COMMAND} -DOUTPUT=${BUILD_TIME_DIR}/build_time.h -DBUILD_TYPE=$<CONFIG>
+            -P ${CMAKE_SOURCE_DIR}/cmake/build_time.cmake
+    BYPRODUCTS ${BUILD_TIME_DIR}/build_time.h
+    VERBATIM
+)
+add_dependencies(${PROJECT_NAME} build_time)
+target_include_directories(${PROJECT_NAME} PRIVATE ${BUILD_TIME_DIR})
+
 if(Qt6_FOUND)
     target_link_libraries(${PROJECT_NAME}
         Qt6::Core

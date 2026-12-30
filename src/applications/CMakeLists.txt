@@ -12,6 +12,8 @@ add_source_files(SRCS_LIST
 	gqrx/rig_sync_config.h
 	gqrx/recentconfig.cpp
 	gqrx/recentconfig.h
+	gqrx/version.cpp
+	gqrx/version.h
 )
 
 if(RIG_SYNC_FOUND)

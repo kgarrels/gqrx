@@ -21,7 +21,6 @@ else()
         OUTPUT_STRIP_TRAILING_WHITESPACE
     )
 endif()
-#string(TIMESTAMP VERSION "${VERSION} %Y-%m-%d %H:%M")
 
 message(STATUS "Version: ${VERSION}")
 add_definitions(-DVERSION="${VERSION}")

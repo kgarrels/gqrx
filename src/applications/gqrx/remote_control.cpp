@@ -28,6 +28,7 @@
 #include <QString>
 #include <QStringList>
 #include "remote_control.h"
+#include "applications/gqrx/version.h"
 #include "qtgui/dockrxopt.h"
 #include "qtgui/bookmarks.h"
 
@@ -1195,7 +1196,7 @@ QString RemoteControl::cmd_set_split_vfo()
 /* Get info */
 QString RemoteControl::cmd_get_info() const
 {
-    return QString("Gqrx %1\n").arg(VERSION);
+    return QString("Gqrx %1\n").arg(version_string);
 };
 
 /* Gpredict / Gqrx specific command: AOS - satellite AOS event */

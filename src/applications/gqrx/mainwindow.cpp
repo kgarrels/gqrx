@@ -58,6 +58,7 @@
 
 /* DSP */
 #include "receiver.h"
+#include "applications/gqrx/version.h"
 #include "remote_control_settings.h"
 
 #include "qtgui/bookmarkstaglist.h"
@@ -98,7 +99,7 @@ MainWindow::MainWindow(const QString& cfgfile, bool edit_conf, QWidget *parent) 
         m_cfg_dir = QString("%1/gqrx").arg(xdg_dir.data());
     }
 
-    setWindowTitle(QString("Gqrx %1").arg(VERSION));
+    setWindowTitle(QString("Gqrx %1").arg(version_string));
 
     // Set fixed widths for labels so they don't move around when set
     QFontMetrics metrics(font);
@@ -599,7 +600,7 @@ bool MainWindow::loadConfig(const QString& cfgfile, bool check_crash,
         }
 
         // Update window title
-        setWindowTitle(QString("Gqrx %1 - %2").arg(VERSION).arg(indev));
+        setWindowTitle(QString("Gqrx %1 - %2").arg(version_string).arg(indev));
 
         // Add available antenna connectors to the UI
         std::vector<std::string> antennas = rx->get_antennas();
@@ -1713,7 +1714,7 @@ void MainWindow::startIqRecording(const QString& recdir, const QString& format)
 #endif
                 {"core:sample_rate", sr/dec},
                 {"core:version", "1.0.0"},
-                {"core:recorder", "Gqrx " VERSION},
+                {"core:recorder", QString("Gqrx ") + version_string},
                 {"core:hw", QString("SoapySDR: ") + m_settings->value("input/device", "").toString()},
             }}, {"captures", QJsonArray {
                 QJsonObject {
@@ -2537,7 +2538,7 @@ void MainWindow::on_actionAbout_triggered()
            "</p>"
            "<p>"
            "Gqrx is licensed under the <a href='https://www.gnu.org/licenses/gpl-3.0.html'>GNU General Public License</a>."
-           "</p>").arg(VERSION));
+           "</p>").arg(version_string));
 }
 
 /**

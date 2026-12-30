@@ -33,6 +33,7 @@
 
 #include "mainwindow.h"
 #include "gqrx.h"
+#include "applications/gqrx/version.h"
 
 #include <iostream>
 
@@ -49,7 +50,7 @@ int main(int argc, char *argv[])
     QCoreApplication::setOrganizationName(GQRX_ORG_NAME);
     QCoreApplication::setOrganizationDomain(GQRX_ORG_DOMAIN);
     QCoreApplication::setApplicationName(GQRX_APP_NAME);
-    QCoreApplication::setApplicationVersion(VERSION);
+    QCoreApplication::setApplicationVersion(version_string);
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     QCoreApplication::setAttribute(Qt::AA_UseHighDpiPixmaps, true);
 #endif
@@ -69,7 +70,7 @@ int main(int argc, char *argv[])
     }
 
     QCommandLineParser parser;
-    parser.setApplicationDescription("Gqrx software defined radio receiver " VERSION);
+    parser.setApplicationDescription(QString("Gqrx software defined radio receiver ") + version_string);
     parser.addHelpOption();
     parser.addOptions({
         {{"s", "style"}, "Use the given style (fusion, windows)", "style"},
