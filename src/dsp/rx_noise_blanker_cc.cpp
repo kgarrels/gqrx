@@ -21,6 +21,7 @@
  * the Free Software Foundation, Inc., 51 Franklin Street,
  * Boston, MA 02110-1301, USA.
  */
+#include <volk/volk.h>
 #include "dsp/rx_noise_blanker_cc.h"
 
 /*! \brief Create noise blanker object.
@@ -33,9 +34,6 @@ rx_nb_cc::rx_nb_cc(double sample_rate, float thld1, float thld2)
       d_thld_nb2(thld2),
       d_avgmag_nb1(1.0),
       d_avgmag_nb2(1.0),
-      d_delay {0},
-      d_delidx(2),
-      d_sigidx(0),
       d_hangtime(0)
 {
 
@@ -61,31 +59,41 @@ void rx_nb_cc::process(cf32 *buf, size_t n)
  */
 void rx_nb_cc::process_nb1(cf32 *buf, int num)
 {
-    float cmag;
-    cf32 zero(0.0, 0.0);
+    // local copies, so that the compiler can keep them in registers
+    float avgmag = d_avgmag_nb1;
+    cf32 delay1 = d_delay[0], delay2 = d_delay[1];
+    int hangtime = d_hangtime;
+
+    d_mag.resize(num);
+    volk_32fc_magnitude_32f(d_mag.data(), buf, num);
 
     for (int i = 0; i < num; i++)
     {
-        cmag = std::abs(buf[i]);
-        d_delay[d_sigidx] = buf[i];
-        d_avgmag_nb1 = 0.999f*d_avgmag_nb1 + 0.001f*cmag;
+        float cmag = d_mag[i];
+        cf32 in = buf[i];
+        avgmag = 0.999f*avgmag + 0.001f*cmag;
 
-        if ((d_hangtime == 0) && (cmag > (d_thld_nb1*d_avgmag_nb1)))
-            d_hangtime = 7;
+        if ((hangtime == 0) && (cmag > (d_thld_nb1*avgmag)))
+            hangtime = 7;
 
-        if (d_hangtime > 0)
+        if (hangtime > 0)
         {
-            buf[i] = zero;
-            d_hangtime--;
+            buf[i] = cf32();
+            hangtime--;
         }
         else
         {
-            buf[i] = d_delay[d_delidx];
+            buf[i] = delay2;
         }
 
-        d_sigidx = (d_sigidx + 7) & 7;
-        d_delidx = (d_delidx + 7) & 7;
+        delay2 = delay1;
+        delay1 = in;
     }
+
+    d_avgmag_nb1 = avgmag;
+    d_delay[0] = delay1;
+    d_delay[1] = delay2;
+    d_hangtime = hangtime;
 }
 
 /*! \brief Perform noise blanker 2 processing.
@@ -99,21 +107,27 @@ void rx_nb_cc::process_nb1(cf32 *buf, int num)
  */
 void rx_nb_cc::process_nb2(cf32 *buf, int num)
 {
-    float cmag;
-    cf32 c1(0.99f);
-    cf32 c2(0.01f);
+    // local copies, so that the compiler can keep them in registers
+    float avgmag = d_avgmag_nb2;
+    cf32 avgsig = d_avgsig;
+
+    d_mag.resize(num);
+    volk_32fc_magnitude_32f(d_mag.data(), buf, num);
 
     for (int i = 0; i < num; i++)
     {
-        cmag = abs(buf[i]);
-        d_avgmag_nb2 = 0.999f*d_avgmag_nb2 + 0.001f*cmag;
+        float cmag = d_mag[i];
+        avgmag = 0.999f*avgmag + 0.001f*cmag;
 
-        if (cmag > d_thld_nb2*d_avgmag_nb2)
-            buf[i] = d_avgsig;
+        if (cmag > d_thld_nb2*avgmag)
+            buf[i] = avgsig;
 
         // after blanking, so that pulses do not change the average
-        d_avgsig = c1*d_avgsig + c2*buf[i];
+        avgsig = 0.99f*avgsig + 0.01f*buf[i];
     }
+
+    d_avgmag_nb2 = avgmag;
+    d_avgsig = avgsig;
 }
 
 void rx_nb_cc::set_threshold1(float threshold)

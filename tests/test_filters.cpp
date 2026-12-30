@@ -8,6 +8,7 @@
 #include "dsp/downconverter.h"
 #include "dsp/filter/fir_decim.h"
 #include "dsp/rx_noise_blanker_cc.h"
+#include "dsp/spectrum_average.h"
 #include "input/iq_source.h"
 #include "interfaces/wav_file.h"
 #include "signals.h"
@@ -174,6 +175,56 @@ static void test_noise_blanker()
         peak = std::max(peak, std::abs(s));
     check("highest pulse", (double)peak, 0.0, 1.1);
     check("signal after", measure_tone(x, 500, 96000).amplitude, 0.98, 1.01);
+
+    x = complex_tone(500, 96000, 1.0);
+    for (size_t i = 5000; i < x.size(); i += 1000)
+        x[i] = cf32(100.0f, 0.0f);
+    rx_nb_cc nb1(96000, 10.0f, 8.0f);
+    nb1.set_nb1_on(true);
+    // blocks of changing size must not disturb the delay line
+    for (size_t pos = 0, block = 1; pos < x.size(); block = block * 7 % 4099 + 1)
+    {
+        size_t n = std::min(block, x.size() - pos);
+        nb1.process(&x[pos], n);
+        pos += n;
+    }
+    peak = 0.0f;
+    for (auto &s : x)
+        peak = std::max(peak, std::abs(s));
+    check("highest pulse, NB1", (double)peak, 0.0, 1.1);
+    check("signal after, NB1", measure_tone(x, 500, 96000).amplitude, 0.98, 1.01);
+}
+
+static void test_spectrum_average()
+{
+    std::cout << "Spectrum average compared to pow()" << std::endl;
+    std::mt19937 rng(1);
+    std::uniform_real_distribution<double> level(-200.0, 60.0);
+    const size_t size = 4099;
+
+    for (double a : {0.001, 0.3, 0.99})
+    {
+        std::vector<float> avg(size), in(size), tmp(size);
+        std::vector<double> expected(size);
+        for (size_t i = 0; i < size; i++)
+        {
+            avg[i] = (float)std::pow(10.0, level(rng) / 10.0);
+            expected[i] = (double)avg[i];
+        }
+        for (int frame = 0; frame < 200; frame++)
+        {
+            for (size_t i = 0; i < size; i++)
+            {
+                in[i] = (float)std::pow(10.0, level(rng) / 10.0);
+                expected[i] *= std::pow((double)in[i] / expected[i], (double)(float)a);
+            }
+            average_spectrum(avg.data(), in.data(), tmp.data(), (float)a, size);
+        }
+        double error = 0.0;
+        for (size_t i = 0; i < size; i++)
+            error = std::max(error, std::abs(10.0 * std::log10((double)avg[i] / expected[i])));
+        check("largest error in dB", error, 0.0, 0.01);
+    }
 }
 
 static void test_wav_file()
@@ -229,6 +280,7 @@ int main()
     test_input_decimator();
     test_iq_correction();
     test_noise_blanker();
+    test_spectrum_average();
     test_wav_file();
     test_device_strings();
     return failures ? 1 : 0;

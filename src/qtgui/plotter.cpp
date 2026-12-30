@@ -44,7 +44,7 @@
 #include "bandplan.h"
 #include "bookmarks.h"
 #include "dxc_spots.h"
-#include <volk/volk.h>
+#include "dsp/spectrum_average.h"
 
 Q_LOGGING_CATEGORY(plotter, "plotter")
 
@@ -1955,9 +1955,7 @@ void CPlotter::setNewFftData(const float *fftData, int size)
                       && a != 1.0f;                         // IIR is NOP
 
     if (needIIR) {
-        volk_32f_x2_divide_32f(m_X.data(), m_fftData.data(), m_fftIIR.data(), size);
-        volk_32f_s32f_power_32f(m_X.data(), m_X.data(), a, size);
-        volk_32f_x2_multiply_32f(m_fftIIR.data(), m_fftIIR.data(), m_X.data(), size);
+        average_spectrum(m_fftIIR.data(), m_fftData.data(), m_X.data(), a, size);
     }
     else
     {

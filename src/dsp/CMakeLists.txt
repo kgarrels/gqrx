@@ -47,6 +47,7 @@ add_source_files(ENGINE_SRCS_LIST
 	rx_rds.h
 	sniffer_f.cpp
 	sniffer_f.h
+	spectrum_average.h
 	stereo_demod.cpp
 	stereo_demod.h
 )

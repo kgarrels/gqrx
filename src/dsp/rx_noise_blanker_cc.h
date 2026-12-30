@@ -23,6 +23,8 @@
 #ifndef RX_NB_CC_H
 #define RX_NB_CC_H
 
+#include <vector>
+
 #include "dsp/core/firdes.h"
 
 /*! \brief Noise blanker block.
@@ -58,8 +60,10 @@ private:
     float  d_thld_nb2;      /*! Current threshold for noise blanker 2 (0.0 to 15.0 TBC). */
     float  d_avgmag_nb1;    /*! Average magnitude. */
     float  d_avgmag_nb2;    /*! Average magnitude. */
-    cf32 d_avgsig, d_delay[8];
-    int    d_delidx, d_sigidx, d_hangtime;   // FIXME: need longer buffer for higher sample rates?
+    std::vector<float> d_mag;   /*! Magnitudes of the current block. */
+    cf32   d_avgsig;        /*! Average signal for noise blanker 2. */
+    cf32   d_delay[2];      /*! Latest samples for noise blanker 1. FIXME: need longer buffer for higher sample rates? */
+    int    d_hangtime;      /*! Samples still to be blanked by noise blanker 1. */
 
 };
 
