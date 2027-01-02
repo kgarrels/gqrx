@@ -1460,13 +1460,13 @@ void CPlotter::draw(bool newData)
             {
                 ++wf_avg_count;
                 for (i = 0; i < npts; ++i)
-                    m_wfbuf[i] += dataSource[i];
+                    m_wfbuf[i + xmin] += dataSource[i + xmin];
             }
             // In max mode, track the max bin over time
             else
             {
                 for (i = 0; i < npts; ++i)
-                    m_wfbuf[i] = std::max(m_wfbuf[i], dataSource[i]);
+                    m_wfbuf[i + xmin] = std::max(m_wfbuf[i + xmin], dataSource[i + xmin]);
             }
         }
 
